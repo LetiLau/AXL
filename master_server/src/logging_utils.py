@@ -6,7 +6,9 @@ and leaves LogRecord attributes untouched so optional FileHandlers always receiv
 
 import builtins
 import logging
+import re
 import sys
+import zlib
 from typing import Callable, Dict, Tuple
 
 _RESET = "\033[0m"
@@ -29,7 +31,7 @@ _MODULE_COLORS: Dict[str, str] = {
     "AXL-Commands": "\033[95m",     # Bright magenta
     "AXL-Console": "\033[92m",      # Bright green
     "AXL-Audio": "\033[34m",        # Blue
-    "AXL-Speaker": "\033[93m",      # Bright yellow
+    "AXL-Speaker": "\033[38;5;147m", # Periwinkle (reserved yellow/red for warnings/errors)
     "AXL-Spotify": "\033[32m",      # Green
 }
 
@@ -41,9 +43,61 @@ _NOISY_THIRD_PARTY_LOGGERS = (
     "faster_whisper",
 )
 
+# Cool/neutral 256-color palette for sub-tags (yellow/orange/red reserved strictly for WARNING/ERROR)
+_SUBTAG_256_PALETTE: Tuple[int, ...] = (
+    39,   # Deep sky blue
+    43,   # Teal
+    45,   # Turquoise
+    49,   # Spring green
+    51,   # Bright cyan
+    75,   # Cornflower blue
+    81,   # Sky cyan
+    84,   # Mint green
+    111,  # Light steel blue
+    114,  # Soft green
+    120,  # Light green
+    141,  # Lavender
+    147,  # Periwinkle
+    159,  # Pale cyan
+    177,  # Orchid
+    183,  # Soft violet
+    219,  # Pink
+)
+
+_EXPLICIT_SUBTAG_COLORS: Dict[str, int] = {
+    "[SPOTIFY CONNECT]": 48,        # Spotify green (matches AXL-Spotify)
+    "[SPOTIFY PLAY]": 49,           # Bright spring green
+    "[SPOTIFY ZC]": 43,             # Teal
+    "[SPOTIFY MDNS]": 84,           # Mint green
+    "[SONOS LAN]": 81,              # Sky cyan
+    "[SONOS DIRECT PLAY]": 45,      # Turquoise
+    "[AUTO-DUCK]": 219,             # Pink (clearly distinct from Spotify)
+    "[WAKEWORD ACTIVATED]": 51,     # Bright cyan
+    "[PIPELINE]": 120,              # Light green
+    "[MUTE CONTROLLER]": 75,        # Cornflower blue
+    "[MUSIC SYNC]": 39,             # Deep sky blue
+}
+
+_LEADING_TAG_RE = re.compile(r"^((?:>>>\s*)?\[[^\]]+\])(.*)$", re.DOTALL)
+
+
+def _colorize_axl_subtag(message: str) -> str:
+    """Colors any leading [SUB-TAG] (or >>> [SUB-TAG]) deterministically without yellow/red."""
+    match = _LEADING_TAG_RE.match(message)
+    if not match:
+        return message
+
+    tag, rest = match.group(1), match.group(2)
+    normalized = re.sub(r"^>>>\s*", "", tag.strip()).upper()
+    color_code = _EXPLICIT_SUBTAG_COLORS.get(normalized)
+    if color_code is None:
+        color_idx = zlib.crc32(normalized.encode("utf-8")) % len(_SUBTAG_256_PALETTE)
+        color_code = _SUBTAG_256_PALETTE[color_idx]
+    return f"\033[1;38;5;{color_code}m{tag}{_RESET}{rest}"
+
 
 class _AnsiColorFormatter(logging.Formatter):
-    """Formats log lines with ANSI colors for level, logger name, and timestamp."""
+    """Formats log lines with ANSI colors for level, logger name, sub-tag, and timestamp."""
 
     def __init__(self, use_color: bool = True):
         super().__init__(fmt="%(asctime)s [%(levelname)s] [%(name)s]: %(message)s")
@@ -61,6 +115,8 @@ class _AnsiColorFormatter(logging.Formatter):
             level_color = _LEVEL_COLORS.get(record.levelno, "")
         module_color = _MODULE_COLORS.get(record.name, _DIM if is_third_party else "\033[36m")
         message = record.getMessage()
+        if not is_third_party:
+            message = _colorize_axl_subtag(message)
 
         formatted = (
             f"{_DIM}{asctime}{_RESET} "
