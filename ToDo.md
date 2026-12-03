@@ -234,6 +234,7 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
 ---
 
 #### FASE 7: Gestione Audio Avanzata, Riproduzione Musicale & Integrazioni Cloud (Post-Kiosk)
+16. [ ] **Notifica cliccabile**: cliccare sulla notifica nel kiosk che AXL è attivo riapre AXL
 
 16. [ ] **Notifica cliccabile**: cliccare sulla notifica nel kiosk che AXL è attivo riapre AXL
 
@@ -259,6 +260,7 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
       - Aggiornato `IntentExecutor.kt` per supportare URI diretti (`spotify:track:...`, `spotify:playlist:...`) e `auto_play` locale sul Galaxy A33 / cassa Bluetooth collegata quando Spotify sul telefono va risvegliato.
       - Esteso `KioskTelemetry.kt` per segnalare automaticamente al Master le uscite audio Bluetooth/cablaggio connesse al Galaxy A33 tramite `AudioManager.getDevices`.
     * *(Prossimo step UI sul branch)*: Widget grafico del player musicale stile One UI 9 + A-X-L nel pannello `#music-player-panel` del Visore.
+17. [ ] **Musica**: altoparlanti wifi. usa spotify e si connette ad altoparlanti presenti sulla sua stessa rete wifi o disponibili col bluetooth (oppure gestisce la musica su altri dispositivi. semrpe grazie a spotify)
 
 ### Tramite Wi-Fi con **Spotify Connect (Spotify Web API)** — *Soluzione ideale*
 Spotify integra nativamente il protocollo **Spotify Connect**, accessibile via software (ad esempio tramite la libreria Python `spotipy` sul Master Server):
@@ -280,13 +282,14 @@ Spotify integra nativamente il protocollo **Spotify Connect**, accessibile via s
 * Per **casse Bluetooth**: basta il pairing Bluetooth sul Master o sull'A33, usandole come periferica di output audio.
 
 ----------
-17. [ ] **Integrazione Cloud APIs Nativi su Master Server (Completamente Esterni all'A33):**
+
+18. [ ] **Integrazione Cloud APIs Nativi su Master Server (Completamente Esterni all'A33):**
     * **Google Calendar API Ufficiale (Cloud)**:
       - Modulo di autenticazione OAuth 2.0 (`credentials.json` / `token.json`) sul Master Server ThinkPad.
       - Lettura e scrittura in tempo reale degli eventi direttamente dai server Google Cloud, indipendente dal telefono.
     * **Microsoft To Do API / Samsung Reminders Sync**:
       - Integrazione Microsoft Graph API per la sincronizzazione diretta dei promemoria dell'ecosistema Samsung / Microsoft To Do con A-X-L.
-18. [ ] **Comando Vocale Biometric Enrollment & Calibrazione Dual-Mode (Online & Offline):**
+19. [ ] **Comando Vocale Biometric Enrollment & Calibrazione Dual-Mode (Online & Offline):**
   sistemare precisione e aggiungere persone via comando
     * **Architettura Duale (Online Conversazionale vs Offline CLI):**
       - **Modalità Online (In-System Live Voice Enrollment - Opzione A):**
