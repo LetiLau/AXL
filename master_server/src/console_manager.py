@@ -15,9 +15,11 @@ from typing import Any, Optional
 from task_manager import task_manager
 from tts_engine import detect_language
 from commands import get_random_dog_sound, play_music, media_control, list_music_devices, get_now_playing
+from logging_utils import make_colored_print
 from spotify_controller import spotify_controller
 
 logger = logging.getLogger("AXL-Console")
+print = make_colored_print()
 
 
 class ConsoleManager:

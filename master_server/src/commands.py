@@ -239,9 +239,10 @@ def media_control(
                 logger.warning(f"[media_control] Spotify transfer failed: {exc}")
 
     norm_target_lower = clean_target.lower()
-    is_local_kiosk_target = (not norm_target_lower) or any(
+    explicit_kiosk_target = any(
         k in norm_target_lower for k in ("kiosk", "a33", "tablet", "local", "locale", "qui", "schermo")
     )
+    is_local_kiosk_target = (not norm_target_lower) or explicit_kiosk_target
 
     spotify_res: Optional[Dict[str, Any]] = None
     if spotify_controller.is_configured() and spotify_controller.is_authenticated():
@@ -274,11 +275,14 @@ def media_control(
         if spotify_controller._try_sonos_upnp_fallback(norm_t, sonos_list, act, volume=volume, repeat_mode=norm_rep):
             return f"Comando '{act}' eseguito direttamente su Sonos via rete locale."
 
-    # Never fall back to local Kiosk Android intent when the user explicitly targeted a remote device (e.g. S25, PC)
-    if not is_local_kiosk_target:
+    # Never fall back to local Kiosk Android intent when the user targeted a remote device,
+    # or when an active Spotify Connect device (e.g. S25) explicitly rejected remote volume control.
+    if (not is_local_kiosk_target) or (
+        spotify_res and spotify_res.get("volume_unsupported") and not explicit_kiosk_target
+    ):
         if spotify_res and spotify_res.get("message"):
             return spotify_res["message"]
-        return f"Impossibile eseguire '{act}' su '{clean_target}'."
+        return f"Unable to execute '{act}' on '{clean_target}'."
 
     # Fallback: dispatch Android Kiosk media/volume intent (local Kiosk only)
     if act == "set_volume" and volume is not None:
@@ -287,7 +291,7 @@ def media_control(
             "action": "set_volume",
             "volume": int(volume),
         })
-        return f"Volume Kiosk impostato al {int(volume)}%."
+        return f"Kiosk volume set to {int(volume)}%."
 
     notify_telemetry({
         "type": "INTENT",
@@ -295,7 +299,7 @@ def media_control(
         "command": act,
         "target": clean_target or "local",
     })
-    return f"Comando multimediale '{act}' inviato a '{clean_target or 'local'}'."
+    return f"Media command '{act}' sent to '{clean_target or 'local'}'."
 
 
 def play_music(query: str = "", target: str = "", kind: str = "", volume: Optional[int] = None) -> str:
@@ -363,10 +367,10 @@ def play_music(query: str = "", target: str = "", kind: str = "", volume: Option
                 "artist": item.get("subtitle", ""),
                 "kind": item.get("kind", "track"),
             })
-        return res.get("message", "Comando Spotify eseguito.")
+        return res.get("message", "Spotify command executed.")
     except Exception as exc:
         logger.error(f"[COMMAND: play_music] Error: {exc}", exc_info=True)
-        return f"Errore durante l'esecuzione su Spotify: {exc}"
+        return f"Error executing Spotify command: {exc}"
 
 
 def list_music_devices() -> str:
@@ -382,13 +386,13 @@ def list_music_devices() -> str:
     if sp_devs:
         dev_strs = []
         for d in sp_devs:
-            active_tag = " [ATTIVO]" if d.get("is_active") else ""
+            active_tag = " [ACTIVE]" if d.get("is_active") else ""
             dev_strs.append(f"{d.get('name')} ({d.get('type')}){active_tag}")
-        parts.append("Dispositivi Spotify Connect: " + ", ".join(dev_strs))
+        parts.append("Spotify Connect devices: " + ", ".join(dev_strs))
     elif info.get("spotify_error"):
         parts.append(f"Spotify Connect: {info['spotify_error']}")
     else:
-        parts.append("Dispositivi Spotify Connect: nessuno attivo (apri Spotify su un dispositivo o avvia un brano)")
+        parts.append("Spotify Connect devices: none active (open Spotify on a device or start a track)")
 
     sonos = info.get("sonos_lan", [])
     if sonos:
@@ -396,9 +400,9 @@ def list_music_devices() -> str:
         sonos_strs = []
         for s in visible_sonos:
             grp = s.get("group_rooms") or []
-            grp_str = f" (gruppo: {' + '.join(grp)})" if len(grp) > 1 else ""
+            grp_str = f" (group: {' + '.join(grp)})" if len(grp) > 1 else ""
             sonos_strs.append(f"{s.get('room_name')} [{s.get('model_name')}]{grp_str}")
-        parts.append("Speaker Sonos rilevati su Wi-Fi: " + ", ".join(sonos_strs))
+        parts.append("Sonos speakers detected on Wi-Fi: " + ", ".join(sonos_strs))
 
     mdns_lan = info.get("mdns_lan", [])
     if mdns_lan:
@@ -406,15 +410,15 @@ def list_music_devices() -> str:
             f"{d.get('name')} [{d.get('brand') or d.get('device_type') or 'mDNS'}] ({d.get('ip')})"
             for d in mdns_lan
         ]
-        parts.append("Dispositivi mDNS in standby sulla LAN: " + ", ".join(mdns_strs))
+        parts.append("Standby mDNS devices on LAN: " + ", ".join(mdns_strs))
 
     kiosk_bt = info.get("kiosk_audio_outputs", [])
     if kiosk_bt:
         bt_strs = [f"{o.get('name')} ({o.get('type')})" for o in kiosk_bt]
-        parts.append("Uscite audio Kiosk: " + ", ".join(bt_strs))
+        parts.append("Kiosk audio outputs: " + ", ".join(bt_strs))
 
     if not parts:
-        return "Nessuno speaker o dispositivo Spotify rilevato al momento sulla rete."
+        return "No speakers or Spotify devices currently detected on the network."
     return " | ".join(parts)
 
 
@@ -424,17 +428,17 @@ def get_now_playing() -> str:
     """
     logger.info("[COMMAND: get_now_playing] Querying active Spotify playback...")
     if not spotify_controller.is_configured() or not spotify_controller.is_authenticated():
-        return "Spotify Web API non è ancora collegato."
+        return "Spotify Web API is not connected yet."
     try:
         pb = spotify_controller.get_current_playback()
         if not pb.get("track"):
-            return pb.get("message", "Nessun brano in riproduzione su Spotify.")
-        state_str = "In riproduzione" if pb.get("playing") else "In pausa"
-        artists = f" di {pb['artists']}" if pb.get("artists") else ""
-        dev = f" su {pb['device_name']}" if pb.get("device_name") else ""
+            return pb.get("message", "No track currently playing on Spotify.")
+        state_str = "Now playing" if pb.get("playing") else "Paused"
+        artists = f" by {pb['artists']}" if pb.get("artists") else ""
+        dev = f" on {pb['device_name']}" if pb.get("device_name") else ""
         return f"{state_str}: '{pb['track']}'{artists}{dev}."
     except Exception as exc:
-        return f"Errore nel recupero della riproduzione attuale: {exc}"
+        return f"Error fetching current playback: {exc}"
 
 
 _WMO_WEATHER_CODES: Dict[int, str] = {
