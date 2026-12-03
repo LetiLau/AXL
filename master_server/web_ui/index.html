@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=11.3">
+    <link rel="stylesheet" href="style.css?v=12.1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -393,7 +393,12 @@
                 </div>
 
                 <div class="music-volume-row">
-                    <span class="music-vol-icon" aria-hidden="true">🔈</span>
+                    <svg id="music-vol-icon" class="music-vol-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"></polygon>
+                        <path id="music-vol-wave-1" d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path id="music-vol-wave-2" d="M19.07 4.93a10 10 0 0 1 0 14.14" hidden></path>
+                        <path id="music-vol-mute-x" d="M22 9l-6 6M16 9l6 6" hidden></path>
+                    </svg>
                     <input type="range" id="music-vol-slider" class="music-range-slider music-vol-slider" min="0" max="100" value="50" aria-label="Volume speaker">
                     <span id="music-vol-pct" class="music-vol-pct">50%</span>
                 </div>
@@ -453,6 +458,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=11.1"></script>
+    <script src="app.js?v=12.1"></script>
 </body>
 </html>

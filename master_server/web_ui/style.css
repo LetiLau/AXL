@@ -1443,9 +1443,7 @@ body.music-active.telemetry-active .telemetry-panel {
     font-weight: 700;
     color: #ffffff;
     line-height: 1.15;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    white-space: nowrap;
     overflow: hidden;
 }
 
@@ -1456,7 +1454,28 @@ body.music-active.telemetry-active .telemetry-panel {
     color: #7eeeff;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
+}
+
+.music-marquee-text {
+    display: inline-block;
+    white-space: nowrap;
+    will-change: transform;
+}
+
+.is-scrolling .music-marquee-text {
+    animation: music-marquee-bounce var(--marquee-dur, 10s) linear infinite;
+}
+
+@keyframes music-marquee-bounce {
+    0%, 16% {
+        transform: translateX(0);
+    }
+    78%, 94% {
+        transform: translateX(var(--marquee-dist, 0px));
+    }
+    100% {
+        transform: translateX(0);
+    }
 }
 
 .music-track-album {
@@ -1472,6 +1491,7 @@ body.music-active.telemetry-active .telemetry-panel {
     display: flex;
     flex-direction: column;
     gap: 5px;
+    margin-top: 4px;
 }
 
 .music-range-slider {
@@ -1505,6 +1525,48 @@ body.music-active.telemetry-active .telemetry-panel {
     border: 2px solid #00f0ff;
     box-shadow: 0 0 10px rgba(0, 240, 255, 0.8);
     cursor: pointer;
+}
+
+/* Lightweight SVG dog-paw thumb on the music progress slider */
+#music-seek-slider::-webkit-slider-thumb {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background-color: #ffffff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303121e'%3E%3Cellipse cx='6.3' cy='11.2' rx='1.9' ry='2.5' transform='rotate(-18 6.3 11.2)'/%3E%3Cellipse cx='9.8' cy='7.6' rx='1.8' ry='2.4' transform='rotate(-6 9.8 7.6)'/%3E%3Cellipse cx='14.2' cy='7.6' rx='1.8' ry='2.4' transform='rotate(6 14.2 7.6)'/%3E%3Cellipse cx='17.7' cy='11.2' rx='1.9' ry='2.5' transform='rotate(18 17.7 11.2)'/%3E%3Cpath d='M12 13.4c-2.6 0-4.7 1.8-4.7 4 0 1.4 1.1 2.4 2.5 2.4.9 0 1.5-.3 2.2-.3s1.3.3 2.2.3c1.4 0 2.5-1 2.5-2.4 0-2.2-2.1-4-4.7-4z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 13px 13px;
+    border: 1.5px solid #00f0ff;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.85);
+}
+
+#music-seek-slider::-moz-range-thumb {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background-color: #ffffff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303121e'%3E%3Cellipse cx='6.3' cy='11.2' rx='1.9' ry='2.5' transform='rotate(-18 6.3 11.2)'/%3E%3Cellipse cx='9.8' cy='7.6' rx='1.8' ry='2.4' transform='rotate(-6 9.8 7.6)'/%3E%3Cellipse cx='14.2' cy='7.6' rx='1.8' ry='2.4' transform='rotate(6 14.2 7.6)'/%3E%3Cellipse cx='17.7' cy='11.2' rx='1.9' ry='2.5' transform='rotate(18 17.7 11.2)'/%3E%3Cpath d='M12 13.4c-2.6 0-4.7 1.8-4.7 4 0 1.4 1.1 2.4 2.5 2.4.9 0 1.5-.3 2.2-.3s1.3.3 2.2.3c1.4 0 2.5-1 2.5-2.4 0-2.2-2.1-4-4.7-4z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 13px 13px;
+    border: 1.5px solid #00f0ff;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.85);
+}
+
+/* Smaller, sleeker thumb for the volume slider */
+#music-vol-slider::-webkit-slider-thumb {
+    width: 10px;
+    height: 10px;
+    border-width: 1.5px;
+    box-shadow: 0 0 7px rgba(0, 240, 255, 0.8);
+}
+
+#music-vol-slider::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border-width: 1.5px;
+    box-shadow: 0 0 7px rgba(0, 240, 255, 0.8);
 }
 
 .music-time-row {
@@ -1619,8 +1681,12 @@ body.music-active.telemetry-active .telemetry-panel {
 }
 
 .music-vol-icon {
-    font-size: 0.9rem;
-    opacity: 0.85;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    color: rgba(220, 240, 255, 0.88);
+    opacity: 0.9;
+    transition: color 0.2s ease, opacity 0.2s ease;
 }
 
 .music-vol-pct {
@@ -1664,12 +1730,23 @@ body.music-active.telemetry-active .telemetry-panel {
     }
     body.music-active .music-player-panel {
         order: 1 !important;
-        width: min(32vw, 252px);
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 8px;
+        row-gap: 8px;
+        align-items: stretch;
+        width: min(28vw, 232px);
         max-height: 100%;
-        padding: 9px 12px;
-        gap: 6px;
+        padding: 11px 10px;
         border-radius: 22px;
         overflow: hidden;
+    }
+    body.music-active .music-player-panel > .music-top-bar,
+    body.music-active .music-player-panel > .music-hero-row,
+    body.music-active .music-player-panel > .music-progress-wrap,
+    body.music-active .music-player-panel > .music-controls-row {
+        grid-column: 2;
+        min-width: 0;
     }
     body.music-active .visor-wrapper {
         order: 2 !important;
@@ -1682,9 +1759,10 @@ body.music-active.telemetry-active .telemetry-panel {
         height: min(26vw, calc(100vh - 205px), 160px);
     }
     body.music-active.telemetry-active .music-player-panel {
-        width: min(28vw, 226px);
-        padding: 8px 11px;
-        gap: 5px;
+        width: min(26vw, 216px);
+        padding: 10px 9px;
+        column-gap: 7px;
+        row-gap: 7px;
     }
     body.music-active.telemetry-active .telemetry-panel {
         width: min(39vw, 315px) !important;
@@ -1781,7 +1859,6 @@ body.music-active.telemetry-active .telemetry-panel {
     }
     body.music-active .music-track-title {
         font-size: 0.88rem;
-        -webkit-line-clamp: 1;
     }
     body.music-active .music-track-artist {
         font-size: 0.74rem;
@@ -1791,40 +1868,67 @@ body.music-active.telemetry-active .telemetry-panel {
     }
     body.music-active .music-progress-wrap {
         gap: 2px;
+        margin-top: 3px;
     }
     body.music-active .music-time-row {
         font-size: 0.62rem;
     }
     body.music-active .music-controls-row {
-        gap: 5px;
-        padding: 0 2px;
+        gap: 3px;
+        padding: 0;
     }
     body.music-active .music-ctrl-btn {
-        width: 32px;
-        height: 32px;
-        border-radius: 11px;
+        width: 28px;
+        height: 28px;
+        border-radius: 10px;
     }
     body.music-active .music-ctrl-btn svg {
-        width: 15px;
-        height: 15px;
+        width: 14px;
+        height: 14px;
     }
     body.music-active .music-play-squircle {
-        width: 42px;
-        height: 38px;
-        border-radius: 14px;
-    }
-    body.music-active .music-play-squircle svg {
-        width: 20px;
-        height: 20px;
-    }
-    body.music-active .music-volume-row {
-        padding: 4px 10px;
-        gap: 7px;
+        width: 36px;
+        height: 34px;
         border-radius: 12px;
     }
+    body.music-active .music-play-squircle svg {
+        width: 18px;
+        height: 18px;
+    }
+    body.music-active .music-volume-row {
+        grid-column: 1;
+        grid-row: 1 / 5;
+        flex-direction: column-reverse;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 2px;
+        gap: 5px;
+        width: 26px;
+        height: 100%;
+        border-radius: 13px;
+    }
+    body.music-active .music-vol-icon {
+        width: 13px;
+        height: 13px;
+    }
+    body.music-active .music-vol-slider {
+        writing-mode: vertical-lr;
+        direction: rtl;
+        width: 5px;
+        height: 100%;
+        min-height: 70px;
+        flex: 1;
+        background: linear-gradient(
+            to top,
+            #00f0ff var(--slider-pct, 50%),
+            rgba(255, 255, 255, 0.14) var(--slider-pct, 50%)
+        );
+    }
     body.music-active .music-vol-pct {
-        font-size: 0.64rem;
-        min-width: 28px;
+        font-size: 0.54rem;
+        min-width: 0;
+        text-align: center;
+        line-height: 1;
     }
     /* On Kiosk / Mobile Landscape: ONLY when BOTH music and telemetry are active does the bubble sit above the dog */
     body.music-active.telemetry-active .axl-speech-bubble {
@@ -2996,6 +3100,11 @@ body.state-alert .alert-overlay {
         max-width: 155px;
         padding: 4px 8px;
         border-radius: 9px;
+    }
+    /* When only ONE panel (music OR telemetry) is open on Kiosk, shift the bubble lower so it doesn't visually collide with #server-mini-telem */
+    body.music-active:not(.telemetry-active) .axl-speech-bubble,
+    body.telemetry-active:not(.music-active) .axl-speech-bubble {
+        top: 25%;
     }
     .axl-bubble-text {
         font-size: 0.55rem;

@@ -611,7 +611,7 @@
                 if (msg.telemetry_active !== undefined) {
                     setTelemetryMode(msg.telemetry_active, msg.telemetry_target || "slave", false);
                 }
-                if (msg.music_player_visible !== undefined) {
+                if (!TEMP_FORCE_SHOW_MUSIC_PREVIEW && msg.music_player_visible !== undefined) {
                     setMusicPlayerVisible(msg.music_player_visible, false);
                 }
                 requestServerMiniTelemetry();
@@ -2365,6 +2365,13 @@
     const musicLoopBadge = document.getElementById("music-loop-badge");
     const musicVolSlider = document.getElementById("music-vol-slider");
     const musicVolPct = document.getElementById("music-vol-pct");
+    const musicVolIcon = document.getElementById("music-vol-icon");
+    const musicVolWave1 = document.getElementById("music-vol-wave-1");
+    const musicVolWave2 = document.getElementById("music-vol-wave-2");
+    const musicVolMuteX = document.getElementById("music-vol-mute-x");
+
+    // Set to true only for local UI preview when Spotify is unavailable
+    const TEMP_FORCE_SHOW_MUSIC_PREVIEW = false;
 
     let currentMusicData = {
         playing: false,
@@ -2401,6 +2408,58 @@
         const mins = Math.floor(totalSec / 60);
         const secs = totalSec % 60;
         return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+    }
+
+    function updateMusicVolumeIcon(vol, supported = true) {
+        if (!musicVolIcon) return;
+        const v = Math.max(0, Math.min(100, Number(vol) || 0));
+        const isMutedOrOff = !supported || v <= 0;
+        if (musicVolMuteX) musicVolMuteX.toggleAttribute("hidden", !isMutedOrOff);
+        if (musicVolWave1) musicVolWave1.toggleAttribute("hidden", isMutedOrOff || v < 35);
+        if (musicVolWave2) musicVolWave2.toggleAttribute("hidden", isMutedOrOff || v < 70);
+        if (isMutedOrOff) {
+            musicVolIcon.style.color = supported ? "rgba(255, 90, 120, 0.88)" : "rgba(200, 224, 240, 0.45)";
+        } else if (v >= 70) {
+            musicVolIcon.style.color = "#00f0ff";
+        } else {
+            musicVolIcon.style.color = "rgba(220, 240, 255, 0.88)";
+        }
+    }
+
+    function setMusicMarqueeText(el, text) {
+        if (!el) return;
+        const value = text || "";
+        const curWidth = el.clientWidth;
+        if (el.dataset.marqueeText === value && el.dataset.marqueeWidth === String(curWidth) && curWidth > 0) {
+            return;
+        }
+        el.dataset.marqueeText = value;
+        el.dataset.marqueeWidth = String(curWidth);
+
+        let span = el.querySelector(".music-marquee-text");
+        if (!span) {
+            el.textContent = "";
+            span = document.createElement("span");
+            span.className = "music-marquee-text";
+            el.appendChild(span);
+        }
+        if (span.textContent !== value) {
+            span.textContent = value;
+        }
+        el.classList.remove("is-scrolling");
+        el.style.removeProperty("--marquee-dist");
+        el.style.removeProperty("--marquee-dur");
+        requestAnimationFrame(() => {
+            if (!el.isConnected) return;
+            el.dataset.marqueeWidth = String(el.clientWidth);
+            const overflow = span.scrollWidth - el.clientWidth;
+            if (overflow > 2) {
+                const dur = Math.max(9.5, Math.min(24, overflow / 14 + 5.5));
+                el.style.setProperty("--marquee-dist", `-${overflow}px`);
+                el.style.setProperty("--marquee-dur", `${dur.toFixed(1)}s`);
+                el.classList.add("is-scrolling");
+            }
+        });
     }
 
     function sendMusicCommand(payload) {
@@ -2487,6 +2546,20 @@
             effectivePatch.progress_ms = getEstimatedMusicProgressMs();
         }
 
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW && !effectivePatch.track) {
+            effectivePatch.track = currentMusicData.track || "Preview Track // A-X-L";
+            effectivePatch.artists = currentMusicData.artists || "Spotify Connect (Preview)";
+            effectivePatch.device_name = currentMusicData.device_name || "A-X-L Speaker";
+            if (!effectivePatch.duration_ms) {
+                effectivePatch.duration_ms = currentMusicData.duration_ms || 210000;
+                effectivePatch.progress_ms = currentMusicData.progress_ms || 95000;
+            }
+            if (typeof effectivePatch.volume_percent !== "number") {
+                effectivePatch.volume_percent = currentMusicData.volume_percent ?? 55;
+            }
+            effectivePatch.supports_volume = true;
+        }
+
         const hasProgressUpdate = typeof effectivePatch.progress_ms === "number";
         currentMusicData = Object.assign({}, currentMusicData, effectivePatch);
         if (hasProgressUpdate || prevPlaying !== Boolean(currentMusicData.playing)) {
@@ -2494,9 +2567,11 @@
             musicLocalSyncAt = performance.now();
         }
 
-        const hasTrack = Boolean(currentMusicData.track);
+        const hasTrack = TEMP_FORCE_SHOW_MUSIC_PREVIEW || Boolean(currentMusicData.track);
         // On initial page load / reconnect, keep player minimized if Spotify is paused; auto-open only while playing
-        if (currentMusicData.playing) {
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW) {
+            if (!wasTrack && !musicMinimized) musicMinimized = false;
+        } else if (currentMusicData.playing) {
             musicMinimized = false;
         } else if (!hasTrack) {
             musicMinimized = false;
@@ -2535,8 +2610,8 @@
         if (musicDevicePill) {
             musicDevicePill.textContent = currentMusicData.device_name ? `🔊 ${currentMusicData.device_name}` : "🔊 Spotify";
         }
-        if (musicTrackTitle) musicTrackTitle.textContent = currentMusicData.track || "Brano sconosciuto";
-        if (musicTrackArtist) musicTrackArtist.textContent = currentMusicData.artists || "Spotify Connect";
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
         if (musicTrackAlbum) musicTrackAlbum.textContent = currentMusicData.album || "";
 
         if (musicArtImg && musicArtFallback) {
@@ -2574,7 +2649,7 @@
             musicLoopBadge.hidden = rep !== "track";
         }
 
-        const volSupported = currentMusicData.supports_volume !== false;
+        const volSupported = TEMP_FORCE_SHOW_MUSIC_PREVIEW || (currentMusicData.supports_volume !== false);
         const volRow = musicVolSlider ? musicVolSlider.closest(".music-volume-row") : null;
         if (volRow) {
             volRow.hidden = !volSupported;
@@ -2589,11 +2664,13 @@
                 musicVolSlider.value = "0";
                 musicVolSlider.style.setProperty("--slider-pct", "0%");
                 if (musicVolPct) musicVolPct.textContent = "N/A";
+                updateMusicVolumeIcon(0, false);
             } else if (typeof currentMusicData.volume_percent === "number" && !isAdjustingMusicVol) {
                 const v = Math.max(0, Math.min(100, currentMusicData.volume_percent));
                 musicVolSlider.value = String(v);
                 musicVolSlider.style.setProperty("--slider-pct", `${v}%`);
                 if (musicVolPct) musicVolPct.textContent = `${v}%`;
+                updateMusicVolumeIcon(v, true);
             }
         }
 
@@ -2609,8 +2686,8 @@
         }
         if (musicStatusText) musicStatusText.textContent = "OFFLINE";
         if (musicDevicePill) musicDevicePill.textContent = "🔌 Disconnesso";
-        if (musicTrackTitle) musicTrackTitle.textContent = "N/A — Disconnesso";
-        if (musicTrackArtist) musicTrackArtist.textContent = "Master offline • Riconnessione...";
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, "N/A — Disconnesso");
+        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, "Master offline • Riconnessione...");
         if (musicTrackAlbum) musicTrackAlbum.textContent = "N/A";
         if (musicArtImg) musicArtImg.hidden = true;
         if (musicArtFallback) musicArtFallback.hidden = false;
@@ -2626,6 +2703,7 @@
             musicVolSlider.style.setProperty("--slider-pct", "0%");
         }
         if (musicVolPct) musicVolPct.textContent = "N/A";
+        updateMusicVolumeIcon(0, false);
         updateSpeechBubble();
     }
 
@@ -2645,6 +2723,7 @@
     }
 
     function handleMusicDisconnect() {
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW) return;
         if (!currentMusicData.track) return;
         if (wsDisconnectCount >= 3) {
             // After 2 failed reconnect polling attempts, hide the stale player cleanly
@@ -2656,7 +2735,7 @@
 
     function setMusicPlayerVisible(visible, notifyServer = true) {
         musicMinimized = !visible;
-        const hasTrack = Boolean(currentMusicData.track);
+        const hasTrack = TEMP_FORCE_SHOW_MUSIC_PREVIEW || Boolean(currentMusicData.track);
         const showCard = hasTrack && !musicMinimized;
         if (musicPanel) musicPanel.hidden = !showCard;
         body.classList.toggle("music-active", showCard);
@@ -2778,6 +2857,7 @@
                 const v = Math.max(0, Math.min(100, Number(musicVolSlider.value) || 0));
                 musicVolSlider.style.setProperty("--slider-pct", `${v}%`);
                 if (musicVolPct) musicVolPct.textContent = `${v}%`;
+                updateMusicVolumeIcon(v, true);
             });
             musicVolSlider.addEventListener("change", () => {
                 if (musicVolSlider.disabled) return;
@@ -2786,9 +2866,29 @@
                 musicOptVolVal = v;
                 musicOptVolUntil = Date.now() + 1800;
                 currentMusicData.volume_percent = v;
+                updateMusicVolumeIcon(v, true);
                 sendMusicCommand({ action: "set_volume", volume: v });
             });
         }
+
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW && !currentMusicData.track) {
+            updateMusicPlayerUI({
+                playing: false,
+                track: "Preview Track // A-X-L Cybernetic Anthem",
+                artists: "Spotify Connect (Preview)",
+                device_name: "A-X-L Speaker",
+                volume_percent: 55,
+                progress_ms: 95000,
+                duration_ms: 210000,
+                supports_volume: true,
+            });
+        }
+
+        window.addEventListener("resize", () => {
+            if (!body.classList.contains("music-active")) return;
+            setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+            setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+        });
 
         // Smooth local progress bar interpolation between server polls using monotonic clock
         setInterval(() => {
