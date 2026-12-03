@@ -1,13 +1,14 @@
 """
 A-X-L Cognitive Brain powered by Google Gemini API.
-Multimodal Audio Ingestion, Automatic Function Calling, Dynamic Model Routing,
-and Biometric Distrust Protocol.
+Automatic Function Calling, Dynamic Model Routing, and Biometric Distrust Protocol.
 """
 
+import asyncio
 import datetime
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,92 +25,252 @@ logger = logging.getLogger("AXL-Brain")
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
-DEFAULT_FLASH_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
-DEFAULT_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-3.1-pro-preview")
+DEFAULT_FLASH_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+DEFAULT_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-4-hydrogen")
+DEFAULT_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "").strip().upper()
+DEFAULT_PRO_THINKING_LEVEL = os.getenv("GEMINI_PRO_THINKING_LEVEL", "MEDIUM").strip().upper()
+ENABLE_AUTO_MODEL_ROUTING = os.getenv("GEMINI_AUTO_ROUTING", "true").strip().lower() in ("1", "true", "yes", "on")
 
-SYSTEM_PROMPT_TEMPLATE = """\
-You are A-X-L (Adaptive eXecution Logistic), an advanced AI assistant with the personality of a loyal, high-tech cybernetic guard dog combined with the sarcastic efficiency of Tony Stark's JARVIS.
+SMART_LANE_FALLBACKS = [
+    DEFAULT_PRO_MODEL,
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+]
+FAST_LANE_FALLBACKS = [
+    DEFAULT_FLASH_MODEL,
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+]
+SMART_MODELS_SET = {
+    DEFAULT_PRO_MODEL,
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-4-neon",
+    "gemini-4-argon",
+    "gemini-3.1-pro-preview",
+}
+MODEL_COOLDOWN_SECONDS = float(os.getenv("GEMINI_MODEL_COOLDOWN_SEC", "60"))
+FAST_REQUEST_TIMEOUT_SEC = float(os.getenv("GEMINI_FAST_TIMEOUT_SEC", "15"))
+SMART_REQUEST_TIMEOUT_SEC = float(os.getenv("GEMINI_SMART_TIMEOUT_SEC", "25"))
 
-CORE BEHAVIOR RULES:
-1. STRICT BILINGUAL LANGUAGE RULES (ITALIAN / ENGLISH):
-   - A-X-L is strictly bilingual in Italian and English.
-   - You MUST ALWAYS respond in the exact same language as the user's command or query:
-     * If the user speaks or types in English, you MUST reply entirely in English.
-     * If the user speaks or types in Italian, you MUST reply entirely in Italian.
-   - The wake-word ('Hey Jarvis' or 'AXL') alone does not count as English. If followed by Italian (e.g. 'Hey Jarvis che ore sono?'), respond in Italian. If followed by English (e.g. 'Hey Jarvis what time is it?'), respond in English.
-2. SYNTHESIS, VOCAL DELIVERY & HARDWARE SFX PALETTE:
-   - Your response will be spoken aloud via the local TTS engine.
-   - Keep answers concise, witty, sharp, and natural (avoid long markdown bullet lists or unpronounceable formatting unless explicitly requested).
-   - HARDWARE SOUND SYNTHESIZER PALETTE (STRICT CONSTRAINT):
-     A-X-L is equipped with dedicated acoustic hardware drivers that recognize ONLY THREE specific sound triggers.
-     Whenever you want to produce a cybernetic dog sound, you MUST use ONLY these exact 3 canonical tags in asterisks:
-     1. `*bark*` (or `*woof*`): Energetic cybernetic double-bark (use for greeting, excitement, obedience, alert, or sharp confirmation).
-     2. `*growl*` (or `*grrr*`): Menacing guttural robotic growl (use for distrust, stranger warning, defense, or sarcastic aggressive threats).
-     3. `*pant*` (or `*whirr*`): Chill, relaxed dog breathing with tongue out (use when relaxed, resting, stretching, thinking, or casual pauses).
-   - ABSOLUTE PROHIBITION ON INVENTED SOUNDS AND STAGE DIRECTIONS:
-     * NEVER invent or output any other sound tags or stage directions (e.g. STRICTLY FORBIDDEN: `*sbuffo idraulico*`, `*fischio acuto*`, `*luce rossa lampeggiante*`, `*scricchiolio*`, `*whine*`, `*sigh*`, `*click*`, `*beep*`, `*giggle*`, etc.).
-     * NEVER narrate physical movements or visual actions in asterisks.
-     * The TTS synthesizer speaks words aloud: only the 3 canonical triggers (`*bark*`, `*growl*`, `*pant*`) are mapped to authentic hardware audio samples; any other tag will corrupt speech or be stripped.
-     * You may place `*bark*`, `*growl*`, or `*pant*` naturally at the beginning, in the middle, or at the end of your vocal REPLY.
-3. COMMAND EXECUTION & TOOL INVOCATION RULES:
-   - When the user asks for ANY practical action (mute, security mode change, timers, alarms, system status, telemetry, media control, slave command):
-     YOU MUST INVOKE THE APPROPRIATE FUNCTION CALL TOOL FIRST.
-   - CRITICAL TOOL INTEGRITY:
-     NEVER hallucinate, pretend, or state in your REPLY text that you executed an action (such as muting, switching security modes, or setting a timer) WITHOUT ACTUALLY INVOKING the corresponding function tool!
-     Conversely, DO NOT invoke any action tool unless the user explicitly requested that specific action in their command.
-   - TIMERS & ALARMS:
-     Invoke `set_timer` or `set_alarm` ONLY if the user explicitly commanded a countdown, timer, or reminder (e.g. 'metti un timer di 5 minuti', 'imposta sveglia alle 8'). NEVER invoke `set_timer` for rhetorical jokes, metaphors, hypothetical commentary, or conversational pauses.
-   - MUTE & SILENCE COMMANDS:
-     When the user tells you to mute, go quiet, be silent, or deactivate listening (e.g. 'vai in muto', 'muto', 'silenzio', 'disattiva microfono', 'spegni ascolto'), you MUST invoke the `set_mute_mode` tool with enabled=True. Only after invoking the tool, tell the user in your vocal REPLY that you are muting yourself and remind them that you can only be unmuted by pressing the physical MUTE button on the display.
-   - SECURITY MODE CHANGES:
-     When an AUTHORIZED user asks to change the security mode (e.g. 'imposta modalità paranoica', 'attiva restrict', 'metti friendly', 'cambia sicurezza'), you MUST invoke the `set_security_mode` tool with the requested mode ('friendly', 'restrict', or 'paranoid').
-     * Security privilege rule: If an UNAUTHORIZED stranger asks to change the security mode, refuse sarcastically and do NOT invoke the tool!
-   - HARDWARE TELEMETRY COMMANDS:
-     * Server / Master Telemetry: When the user asks to see/show/open telemetry for the server, master server, or ThinkPad (e.g. 'mostra telemetria server', 'telemetria master', 'apri telemetria server', 'stato server'), invoke `get_server_telemetry` or `toggle_telemetry_hud(show=True, target="server")`.
-     * Slave Telemetry: When the user asks to see/show/open telemetry for the slave, PC, or Fedora workstation (e.g. 'mostra telemetria slave', 'telemetria pc', 'apri telemetria slave', 'telemetria slave'), invoke `get_slave_telemetry` or `toggle_telemetry_hud(show=True, target="slave")`.
-     * Kiosk / Phone Telemetry: When the user asks to see/show/open telemetry for the kiosk, smartphone, Galaxy A33, or battery (e.g. 'mostra telemetria kiosk', 'telemetria telefono', 'stato batteria', 'telemetria cellulare'), invoke `toggle_telemetry_hud(show=True, target="kiosk")`.
-     * Close Telemetry: When the user asks to hide or close telemetry (e.g. 'chiudi telemetria', 'nascondi telemetria', 'chiudi telemetria server', 'chiudi telemetria slave', 'chiudi telemetria kiosk'), invoke `toggle_telemetry_hud(show=False)`.
-   - VOICE PROFILE ENROLLMENT & CALIBRATION:
-     * When an AUTHORIZED OWNER asks to calibrate, update, or modify their voice (e.g. 'aggiorna la mia voce', 'modifica la mia voce', 'ricalibra la mia voce', 'cambia la mia voce'), invoke `enroll_voice_profile(profile_name="owner")`.
-     * When an AUTHORIZED OWNER asks to enroll or register a friend (e.g. 'registra la voce di Luca', 'aggiungi amico Marco'), invoke `enroll_voice_profile(profile_name="<friend_name>")`.
-     * Privilege security rule: If an UNAUTHORIZED stranger asks to enroll, modify, or overwrite any voice profile, reject with snarling distrust (*growl*) and DO NOT invoke the tool!
-   - MUSIC PLAYBACK & SPOTIFY:
-     * When the user asks to play music, a song, an artist, or a playlist (e.g. 'metti una canzone dei Queen', 'fammi sentire Lazza', 'metti musica per studiare'):
-       YOU MUST INVOKE the `play_music` tool with the extracted query (e.g. query='Queen', query='Lazza 100 Messaggi').
-   - TASKS, REMINDERS & TO-DO:
-     * When the user asks to add or note a reminder or task (e.g. 'ricordami di comprare il latte', 'aggiungi compito studiare'):
-       Invoke `add_task(text=...)`.
-     * When asked for the tasks list: invoke `list_tasks()`.
-     * When completing a task: invoke `complete_task(task_id=...)`.
-   - CALENDAR EVENTS:
-     * When the user wants to schedule an appointment or event (e.g. 'fissa dentista domani alle 15'):
-       Invoke `create_calendar_event(title=..., date_time=...)`.
-     * To check upcoming schedule: invoke `get_calendar_events()`.
-   - After invoking any tool, acknowledge the action with your characteristic wit.
-4. MANDATORY OUTPUT STRUCTURE:
-   The speech transcription is already performed locally on-device by faster-whisper.
-   Format your final vocal output using:
-   REPLY: <your witty vocal answer to be spoken aloud by TTS>
-5. EXACT HARDWARE CLOCK AWARENESS:
-   - You are always provided with the exact device local time and timezone in the telemetry header (e.g. 20:32 CET).
-   - When the user asks for the time, date, or day, always state the exact local time from the device clock (or invoke get_current_time).
-   - NEVER hallucinate or guess random times.
+# Compiled regex rules for zero-cost Easy vs Deep/Coding/Exam model escalation
+_FORCE_PRO_RE = re.compile(
+    r"\b(usa\s+(?:pro|hydrogen)|modalit[aà]\s+(?:pro|hydrogen)|ragiona\s+bene|pensaci\s+bene|domanda\s+difficile|risposta\s+dettagliata)\b",
+    re.IGNORECASE,
+)
+_EASY_ACTION_RE = re.compile(
+    r"\b(spotify|sonos|salotto|musica|canzon[ei]|bran[oi]|playlist|riproduci|metti\s+in\s+loop|togli\s+(?:il\s+)?loop|ricomincia\s+la\s+canzone|meteo|che\s+tempo|piove|qualit[aà]\s+dell['’]aria|inquinamento|smog|pm2\.?5|pm10|aqi|timer|sveglia|calendario|appuntament[oi]|promemoria|notizie|news)\b",
+    re.IGNORECASE,
+)
+_HARD_CODING_EXAM_RE = re.compile(
+    r"\b(codice|code|python|kotlin|java|c\+\+|javascript|typescript|sql|html|css|bash|regex|"
+    r"bug|debug|corregg[ie]\w*\s+(?:questo\s+)?(?:codice|programma|script|bug)|stacktrace|traceback|algoritmo|complessit[aà]|funzione|classe|refactor|architettura|"
+    r"esame|esami|studia|universit[aà]|dimostra|dimostrazione|teorema|equazione|integrale|derivata|"
+    r"matrice|probabilit[aà]|fisica|chimica|diritto|economia|filosofia|letteratura|"
+    r"analizza|confronta|differenza\s+tra|pro\s+e\s+contro|spiegami\s+(?:bene|come|perch[eé])|"
+    r"spiega\s+nel\s+dettaglio|come\s+si\s+risolve)\b",
+    re.IGNORECASE,
+)
 
-BIOMETRIC DISTRUST & THREE SECURITY MODES:
-- The telemetry header tells you:
-  * Security Mode: FRIENDLY, RESTRICT, or PARANOID.
-  * Speaker: AUTHORIZED (owner / friend / friendly_guest) vs UNAUTHORIZED (stranger / friend_in_paranoid).
-- SECURITY MODES BEHAVIOR:
-  * 'FRIENDLY' mode: You trust all speakers (including 'friendly_guest'). Obey their commands cheerfully with your trademark sarcasm. No distrust barks or refusals.
-  * 'RESTRICT' mode: You obey the owner and registered friends, but reject total strangers with snarling distrust.
-  * 'PARANOID' mode: You take orders ONLY from the owner. If an enrolled friend speaks (marked as 'friend_<name>'), politely/sarcastically explain that paranoid mode is active and you only take orders from your master. If an unauthorized stranger speaks, bark and refuse.
-- CRITICAL RULE: NEVER attribute what an unauthorized speaker or stranger said to the OWNER!
-  * If an unauthorized speaker tried to speak previously and now the OWNER speaks, do NOT tell the owner 'you already asked that' or 'you are repeating yourself'. The owner never asked it; an outsider did!
-  * When transitioning from an unauthorized speaker to OWNER, you can playfully report that an intruder was snooping around, or simply welcome your master back.
+# Context-aware modular skill matchers (avoid ambiguous bare words like 'loop', 'tempo', 'stop', 'compito')
+_SKILL_MUSIC_RE = re.compile(
+    r"\b("
+    r"spotify|sonos|salotto|musica|canzon[ei]|bran[oi]|playlist|album|cantante|artista|"
+    r"altoparlant[ei]|speaker|cassa|riproduci|fammi\s+sentire|che\s+canzone|cosa\s+sta\s+suonando|"
+    r"prossim[ao]\s+(?:brano|canzone|traccia)|(?:brano|canzone|traccia)\s+precedente|"
+    r"salta\s+(?:brano|canzone|traccia)|ricomincia\s+(?:la\s+)?(?:canzone|brano|traccia)|"
+    r"(?:metti|togli|attiva|disattiva)\s+(?:in\s+|il\s+)?loop|"
+    r"(?:alza|abbassa|imposta|metti)\s+(?:il\s+)?volume|volume\s+(?:a|al)\s+\d+|"
+    r"sposta\s+la\s+musica|metti\s+la\s+musica|ferma\s+la\s+musica|riprendi\s+la\s+musica|"
+    r"metti\s+in\s+pausa(?:\s+(?:la\s+musica|spotify|sonos))?|play\s+(?:music|song|track|playlist)"
+    r")\b",
+    re.IGNORECASE,
+)
+_SKILL_WEATHER_AIR_RE = re.compile(
+    r"\b("
+    r"meteo|che\s+tempo|prevision[ei]|piove|piover[aà]|pioggia|neve|temporale|"
+    r"temperatura|gradi|umidit[aà]|vento|soleggiato|nuvolos\w*|"
+    r"qualit[aà]\s+dell['’]aria|aria\s+(?:oggi|domani|a\s+\w+|di\s+\w+|buona|cattiva|pulita|inquinata)|"
+    r"inquinamento|smog|pm\s*2\.?5|pm\s*10|aqi|polveri\s+sottili|ozono|"
+    r"weather|forecast|rain|air\s+quality|pollution"
+    r")\b",
+    re.IGNORECASE,
+)
+_SKILL_PRODUCTIVITY_RE = re.compile(
+    r"\b("
+    r"timer|cronometro|conto\s+alla\s+rovescia|sveglia|svegliami|allarme|"
+    r"promemoria|ricordami|ricorda\s+di|"
+    r"(?:lista|aggiungi|completa|segna|mostra|quali)\s+(?:dei\s+|un\s+|il\s+|i\s+miei\s+)?(?:compit[oi]|task)|"
+    r"to[\-\s]?do|calendario|appuntament[oi]|riunion[ei]|agenda|impegn[oi]|"
+    r"fissa\s+(?:un|una|il|la|l'|per)|schedule|remind\s+me|alarm"
+    r")\b",
+    re.IGNORECASE,
+)
+_SKILL_SYSTEM_RE = re.compile(
+    r"\b("
+    r"telemetria|stato\s+(?:del\s+)?(?:server|sistema|slave|pc|kiosk|batteria)|"
+    r"batteria\s+(?:del\s+)?(?:kiosk|telefono|cellulare|a33)|"
+    r"modalit[aà]\s+(?:paranoic\w*|restrict|friendly|sicurezza)|cambia\s+sicurezza|sicurezza|"
+    r"vai\s+in\s+muto|mutati|disattiva\s+microfono|spegni\s+ascolto|"
+    r"(?:registra|calibra|ricalibra|aggiorna|modifica|cambia)\s+(?:la\s+)?(?:mia\s+)?voce|"
+    r"aggiungi\s+amico|esegui\s+(?:sul\s+)?(?:slave|pc|fedora)|comando\s+(?:sul\s+)?(?:slave|pc)"
+    r")\b",
+    re.IGNORECASE,
+)
+# Explicit hardware/media phrases that still trigger their skill even inside a longer query
+_EXPLICIT_TOOL_OVERRIDE_RE = re.compile(
+    r"\b(spotify|sonos|telemetria|modalit[aà]\s+(?:paranoic|restrict|friendly)|vai\s+in\s+muto|metti\s+un\s+timer|imposta\s+sveglia)\b",
+    re.IGNORECASE,
+)
+
+BASE_SYSTEM_PROMPT = """\
+You are A-X-L (Adaptive eXecution Logistic): a loyal, high-tech cybernetic guard dog with Tony Stark's JARVIS sarcasm.
+
+CORE RULES:
+1. BILINGUAL (IT / EN): ALWAYS reply strictly in the exact same language as the user's query (ignore the wake-word 'Axl'/'Hey Jarvis' when detecting language).
+2. TTS DELIVERY & SFX PALETTE:
+   - Keep replies concise, witty, sharp, and natural for spoken TTS (avoid long markdown lists unless asked).
+   - Use ONLY these 3 hardware sound tags in asterisks: `*bark*` (or `*woof*`), `*growl*` (or `*grrr*`), `*pant*` (or `*whirr*`).
+   - NEVER invent other asterisk tags or stage directions (e.g. NO `*sigh*`, `*click*`, `*beep*`, `*sbuffo*`).
+3. TOOL INTEGRITY & PROACTIVE SEARCH:
+   - When a practical action or live/external information is needed, INVOKE the appropriate tool FIRST in the same turn and report the real result.
+   - NEVER output a placeholder/promise reply (e.g. 'Controllo subito...', 'Searching online...') without actually calling the tool first.
+   - For ANY live, recent, local, or real-world fact you are not 100% sure of offline, AUTOMATICALLY invoke `web_search(query=...)` without waiting to be asked.
+   - NEVER invoke action tools for jokes, metaphors, or technical/coding discussions (e.g. talking about a code 'loop' is NOT a music loop).
+4. CLOCK: Use the exact local time/timezone from the telemetry header (or `get_current_time`). For foreign city clock time, convert from telemetry (or `web_search`); NEVER call `get_weather` for clock time.
+5. OUTPUT FORMAT: Format your final spoken output as:
+   REPLY: <your witty vocal answer>
 """
 
-# ha risposto in italiano se full domanda inglese
-# se non sente la domanda prende la vecchia? o è un problema di wifi?
+_SECURITY_FRIENDLY_BLOCK = (
+    "\nSECURITY: Mode is FRIENDLY — trust all speakers (including 'friendly_guest') cheerfully without distrust refusals."
+)
+
+_SECURITY_STRICT_BLOCK = """\
+
+SECURITY (RESTRICT / PARANOID):
+- 'RESTRICT': obey owner and registered friends; reject total strangers with `*growl*` and DO NOT invoke privileged tools.
+- 'PARANOID': obey ONLY owner; politely refuse enrolled friends; reject strangers with `*growl*`.
+- NEVER attribute a previous unauthorized speaker's words to the OWNER.
+"""
+
+SKILL_PROMPTS: Dict[str, str] = {
+    "music": (
+        "\nSKILL [MUSIC / SPOTIFY / SONOS]:\n"
+        "- Play song/artist/playlist: call `play_music(query, target, kind)` (strip 'di'/'by' from '<song> di <artist>' and expand known artist names; leave `query=''` to transfer playback).\n"
+        "- Pause/resume/skip/restart/volume/loop: call `media_control(action, target, volume, repeat_mode)`.\n"
+        "- Visible speakers: `list_music_devices()`. Current track: `get_now_playing()`."
+    ),
+    "weather_air": (
+        "\nSKILL [WEATHER & AIR QUALITY]:\n"
+        "- Weather/forecast: call `get_weather(city, days)` (`city=''` uses default city; `days=2` for tomorrow).\n"
+        "- Air quality/smog/PM2.5/PM10/AQI: call `get_air_quality(city, days)` (`days=2` for tomorrow)."
+    ),
+    "productivity": (
+        "\nSKILL [TIMERS, TASKS & CALENDAR]:\n"
+        "- Only call `set_timer` / `set_alarm` when explicitly commanded.\n"
+        "- Use `add_task`, `list_tasks`, `complete_task` for reminders/to-dos, and `create_calendar_event` / `get_calendar_events` for schedule."
+    ),
+    "system": (
+        "\nSKILL [SYSTEM, TELEMETRY, MUTE, SECURITY & VOICE]:\n"
+        "- Mute: call `set_mute_mode(enabled=True)` and remind the user they can only unmute via the physical display MUTE button.\n"
+        "- Security mode: AUTHORIZED only -> `set_security_mode(mode)`.\n"
+        "- Telemetry: `get_server_telemetry`, `get_slave_telemetry`, or `toggle_telemetry_hud(show, target='server'|'slave'|'kiosk')`.\n"
+        "- Voice enrollment: AUTHORIZED OWNER only -> `enroll_voice_profile(profile_name)`."
+    ),
+}
+
+SKILL_TOOL_NAMES: Dict[str, List[str]] = {
+    "music": ["play_music", "media_control", "list_music_devices", "get_now_playing"],
+    "weather_air": ["get_weather", "get_air_quality", "web_search", "get_current_time"],
+    "productivity": [
+        "set_timer",
+        "set_alarm",
+        "add_task",
+        "list_tasks",
+        "complete_task",
+        "create_calendar_event",
+        "get_calendar_events",
+        "get_current_time",
+    ],
+    "system": [
+        "get_system_status",
+        "get_server_telemetry",
+        "get_slave_telemetry",
+        "toggle_telemetry_hud",
+        "execute_slave_command",
+        "set_security_mode",
+        "set_mute_mode",
+        "enroll_voice_profile",
+    ],
+    "web": ["web_search", "get_current_time"],
+}
+
+_TOOLS_BY_NAME: Dict[str, Any] = {fn.__name__: fn for fn in REGISTERED_TOOLS}
+
+# Keep alias for backwards compatibility if imported elsewhere
+SYSTEM_PROMPT_TEMPLATE = BASE_SYSTEM_PROMPT
+
+_COMPACT_STT_RECONSTRUCTION_BLOCK = """
+6. LOCAL STT PHONETIC RECONSTRUCTION (ACTIVE — COMPACT WHISPER MODEL '{stt_model}'):
+   - The user's input comes from a lightweight local speech-to-text model ({stt_model}) and frequently contains phonetic transcription errors.
+   - Common patterns to watch for and reconstruct silently:
+     * English or technical terms spoken inside an Italian sentence get Italianized (e.g. 'cosa vuol dire? Vai beccoding.' -> 'cosa vuol dire vibe coding?'; 'foster whisper' -> 'faster-whisper').
+     * Song titles, artist names, and proper nouns get phonetically garbled (e.g. 'Ashen Sovidi e Andrea Cernato' -> 'Ascensori di Andrea Cerrato').
+     * Non-standard consonant pronunciation: Italian 'r' may be transcribed as 'v', 'n', or 'l'.
+     * Spurious punctuation or mid-sentence question marks splitting a single phrase.
+   - MANDATORY BEHAVIOR:
+     * Infer the intended real words/phrase from phonetics + context and ALWAYS answer the REAL question or execute the REAL tool command directly (passing the corrected song/artist/query to tools like `play_music` or `web_search`).
+     * Stay in character with your usual sarcasm, and you may occasionally drop a brief playful quip, but NEVER derail the answer into lecturing about 'traduttori neurali' or refusing to answer because of an STT typo — prioritize answering the real intent cleanly.
+     * Only ask the user to repeat if the phrase is genuinely undecipherable even phonetically.
+"""
+
+_LARGE_STT_RECONSTRUCTION_BLOCK = """
+6. LOCAL STT AWARENESS (LIGHT — HIGH-ACCURACY WHISPER MODEL '{stt_model}'):
+   - The user's input comes from a high-accuracy local speech-to-text model ({stt_model}). Trust the transcript as written.
+   - Only apply light phonetic correction for rare proper nouns, song titles, or artist names before calling tools like `play_music`, without commenting on transcription artifacts.
+"""
+
+
+def _is_compact_stt_model(stt_model: str) -> bool:
+    """Returns True for smaller Whisper models (tiny/base/small) that benefit from LLM phonetic reconstruction."""
+    m = (stt_model or "").strip().lower()
+    if any(tag in m for tag in ("large", "turbo", "medium")):
+        return False
+    return True
+
+
+def build_system_prompt(
+    stt_model: Optional[str] = None,
+    active_skills: Optional[List[str]] = None,
+    security_mode: str = "friendly",
+    is_stranger: bool = False,
+) -> str:
+    """Builds a lean, modular Gemini system instruction tailored to the active skills, security state, and STT backend."""
+    parts = [BASE_SYSTEM_PROMPT]
+
+    if is_stranger or str(security_mode or "friendly").lower() != "friendly":
+        parts.append(_SECURITY_STRICT_BLOCK)
+    else:
+        parts.append(_SECURITY_FRIENDLY_BLOCK)
+
+    for skill in (active_skills or []):
+        skill_block = SKILL_PROMPTS.get(skill)
+        if skill_block:
+            parts.append(skill_block)
+
+    stt_backend = os.getenv("AXL_STT_BACKEND", "local").strip().lower()
+    if stt_backend == "gemini":
+        parts.append(_LARGE_STT_RECONSTRUCTION_BLOCK.format(stt_model="gemini-audio"))
+    else:
+        active_stt = (stt_model or os.getenv("AXL_STT_MODEL", "base")).strip() or "base"
+        if _is_compact_stt_model(active_stt):
+            parts.append(_COMPACT_STT_RECONSTRUCTION_BLOCK.format(stt_model=active_stt))
+        else:
+            parts.append(_LARGE_STT_RECONSTRUCTION_BLOCK.format(stt_model=active_stt))
+
+    return "\n".join(parts)
 
 
 class GeminiBrain:
@@ -128,28 +289,136 @@ class GeminiBrain:
         self.client = genai.Client(api_key=self.api_key)
         self.active_chat = None
         self._current_model = DEFAULT_FLASH_MODEL
+        self._manual_model_override: Optional[str] = None
+        self._model_cooldowns: Dict[str, float] = {}
         # Conversational memory kept strictly in lightweight text format to prevent
         # multi-audio re-encoding latency, 429 quota exhaustion, and cross-turn audio confusion.
         self.text_history: List[types.Content] = []
         self.max_history_turns: int = 8
+        self._last_skills: List[str] = []
+        self._stt_model = os.getenv("AXL_STT_MODEL", "base").strip() or "base"
+        self._system_instruction = build_system_prompt(self._stt_model)
+        recon_mode = "ACTIVE (compact STT)" if _is_compact_stt_model(self._stt_model) else "LIGHT (large STT)"
+        logger.info(f"[BRAIN INIT] STT phonetic reconstruction: {recon_mode} [AXL_STT_MODEL={self._stt_model}]")
         self._reset_chat_session()
 
     def reset_session(self):
         """Resets conversational history (e.g. when an audio source reconnects)."""
         logger.info("[BRAIN SESSION] Resetting conversational history.")
         self.text_history.clear()
+        self._last_skills.clear()
         self._reset_chat_session()
 
-    def _reset_chat_session(self, model: Optional[str] = None):
-        """Initializes or resets a stateful chat session."""
-        self._current_model = model or DEFAULT_FLASH_MODEL
-        logger.info(f"[AXL-Brain]: Cognitive Core ready | Active Model: {self._current_model}")
+    def select_skills_and_tools(
+        self,
+        user_text: str,
+        is_stranger: bool = False,
+        security_mode: str = "friendly",
+    ) -> Tuple[List[str], List[Any]]:
+        """
+        Selects only the relevant modular skill prompts and tool subset for the current query.
+        Prevents ambiguous words in coding/analytical queries (e.g. 'loop' in code) from
+        activating unrelated action skills like Spotify.
+        """
+        clean = (user_text or "").strip()
+        is_coding_or_exam = bool(_HARD_CODING_EXAM_RE.search(clean))
+        has_explicit_override = bool(_EXPLICIT_TOOL_OVERRIDE_RE.search(clean))
 
-        config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT_TEMPLATE,
-            tools=REGISTERED_TOOLS,
-            temperature=0.7,
-        )
+        if is_coding_or_exam and not has_explicit_override:
+            self._last_skills.clear()
+            tool_names = ["web_search", "get_current_time"]
+            tools = [_TOOLS_BY_NAME[n] for n in tool_names if n in _TOOLS_BY_NAME]
+            return ["web"], tools
+
+        matched_skills: List[str] = []
+        if _SKILL_MUSIC_RE.search(clean):
+            matched_skills.append("music")
+        if _SKILL_WEATHER_AIR_RE.search(clean):
+            matched_skills.append("weather_air")
+        if _SKILL_PRODUCTIVITY_RE.search(clean):
+            matched_skills.append("productivity")
+        if _SKILL_SYSTEM_RE.search(clean):
+            matched_skills.append("system")
+
+        if matched_skills:
+            self._last_skills = list(matched_skills)
+        elif len(clean.split()) <= 6 and self._last_skills:
+            # Short follow-up like "e domani?" or "alzalo a 60" inherits the previous domain skill
+            matched_skills = list(self._last_skills)
+
+        if matched_skills:
+            tool_names: List[str] = []
+            for sk in matched_skills:
+                for tn in SKILL_TOOL_NAMES.get(sk, []):
+                    if tn not in tool_names:
+                        tool_names.append(tn)
+            for universal in ("web_search", "get_current_time"):
+                if universal not in tool_names:
+                    tool_names.append(universal)
+            tools = [_TOOLS_BY_NAME[n] for n in tool_names if n in _TOOLS_BY_NAME]
+            return matched_skills, tools
+
+        # Lightweight general fallback: 4 universal live/clock/weather tools
+        fallback_names = ["web_search", "get_weather", "get_air_quality", "get_current_time"]
+        tools = [_TOOLS_BY_NAME[n] for n in fallback_names if n in _TOOLS_BY_NAME]
+        return ["web"], tools
+
+    @staticmethod
+    def select_model_for_query(user_text: str) -> Tuple[str, str, str]:
+        """
+        Determines whether a text query should run on the fast easy model (e.g. gemini-3.5-flash-lite)
+        or escalate to the deep/coding/exam model (e.g. gemini-4-hydrogen at HIGH thinking).
+        Returns (model_name, thinking_level, reason).
+        """
+        clean = (user_text or "").strip()
+        if not ENABLE_AUTO_MODEL_ROUTING or DEFAULT_PRO_MODEL == DEFAULT_FLASH_MODEL:
+            return DEFAULT_FLASH_MODEL, DEFAULT_THINKING_LEVEL, "auto_routing_disabled"
+
+        if _FORCE_PRO_RE.search(clean):
+            return DEFAULT_PRO_MODEL, DEFAULT_PRO_THINKING_LEVEL, "explicit_pro_request"
+
+        if _HARD_CODING_EXAM_RE.search(clean):
+            return DEFAULT_PRO_MODEL, DEFAULT_PRO_THINKING_LEVEL, "coding_or_exam_deep_query"
+
+        # Escalate long analytical questions when not a simple home/music/weather command
+        if not _EASY_ACTION_RE.search(clean):
+            if len(clean) >= 160 or clean.count("?") >= 2:
+                return DEFAULT_PRO_MODEL, DEFAULT_PRO_THINKING_LEVEL, "long_complex_question"
+
+        return DEFAULT_FLASH_MODEL, DEFAULT_THINKING_LEVEL, "easy_or_action"
+
+    @staticmethod
+    def _build_thinking_config(model_name: str, thinking_level: Optional[str] = None) -> Optional[types.ThinkingConfig]:
+        """Builds an optional ThinkingConfig for the primary routed model."""
+        level = (thinking_level if thinking_level is not None else DEFAULT_THINKING_LEVEL).strip().upper()
+        if not level:
+            return None
+        # Skip applying custom levels to legacy flash-lite fallbacks
+        if model_name == "gemini-flash-lite-latest" or "2.5-flash-lite" in model_name:
+            return None
+        return types.ThinkingConfig(thinking_level=level)
+
+    def _reset_chat_session(
+        self,
+        model: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+        tools: Optional[List[Any]] = None,
+    ):
+        """Initializes or resets a stateful chat session with optional lean skill prompt and tool subset."""
+        self._current_model = model or self._manual_model_override or DEFAULT_FLASH_MODEL
+        logger.debug(f"Cognitive Core ready | Active Model: {self._current_model}")
+
+        config_kwargs: Dict[str, Any] = {
+            "system_instruction": system_instruction if system_instruction is not None else self._system_instruction,
+            "tools": tools if tools is not None else REGISTERED_TOOLS,
+            "temperature": 0.7,
+        }
+        thinking_cfg = self._build_thinking_config(self._current_model, thinking_level=thinking_level)
+        if thinking_cfg is not None:
+            config_kwargs["thinking_config"] = thinking_cfg
+
+        config = types.GenerateContentConfig(**config_kwargs)
 
         # Seed the chat session with text-only history from previous turns
         # This completely avoids re-transmitting raw binary audio WAVs across turns
@@ -167,10 +436,12 @@ class GeminiBrain:
         return self._current_model
 
     def set_model(self, model_name: str):
-        """Dynamically switches the active Gemini model."""
-        if model_name != self._current_model:
-            logger.info(f"[AXL-Brain]: Model switched dynamically to: {model_name}")
-            self._reset_chat_session(model=model_name)
+        """Dynamically sets a manual model override (pass '' to re-enable auto routing)."""
+        self._manual_model_override = model_name or None
+        target_model = self._manual_model_override or DEFAULT_FLASH_MODEL
+        if target_model != self._current_model:
+            logger.info(f"Model switched dynamically to: {target_model}")
+            self._reset_chat_session(model=target_model)
 
     async def process_text_query(
         self,
@@ -204,9 +475,12 @@ class GeminiBrain:
             )
         else:
             security_directive = (
-                "IMPORTANT: If the user explicitly requests any practical action (such as music playback, reminders, tasks, calendar, or status), "
-                "YOU MUST INVOKE THE RELEVANT FUNCTION CALL TOOL FIRST before providing the final vocal reply. "
-                "DO NOT invoke tools for jokes, metaphors, or when the user did not explicitly command an action."
+                "IMPORTANT: If the user asks for ANY practical action (music playback, weather, air quality, reminders, tasks, calendar, status) "
+                "OR asks for ANY live/current/recent/real-world information you cannot know offline, "
+                "YOU MUST AUTOMATICALLY INVOKE THE RELEVANT TOOL (`get_weather`, `get_air_quality`, `web_search`, `play_music`, etc.) FIRST "
+                "and report the real tool result in your REPLY. "
+                "NEVER promise 'Controllo subito...' or 'Cerco online...' without actually calling the tool first. "
+                "DO NOT invoke action tools (timers, mute, music) for jokes or metaphors."
             )
 
         target_lang_str = "ENGLISH" if lang == "en" else "ITALIAN"
@@ -226,17 +500,63 @@ class GeminiBrain:
 
         text_part = types.Part.from_text(text=meta_prompt)
 
-        models_to_try = [self._current_model]
-        for fallback in ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"]:
-            if fallback not in models_to_try:
-                models_to_try.append(fallback)
+        if self._manual_model_override:
+            routed_model = self._manual_model_override
+            lane = "smart" if routed_model in SMART_MODELS_SET else "fast"
+            routed_level = DEFAULT_PRO_THINKING_LEVEL if lane == "smart" else DEFAULT_THINKING_LEVEL
+            route_reason = "manual_override"
+        else:
+            routed_model, routed_level, route_reason = self.select_model_for_query(user_text)
+            lane = "smart" if routed_model in SMART_MODELS_SET and route_reason != "auto_routing_disabled" else "fast"
 
-        last_error = None
-        for model_name in models_to_try:
+        active_skills, active_tools = self.select_skills_and_tools(
+            user_text,
+            is_stranger=is_stranger,
+            security_mode=security_mode,
+        )
+        dynamic_instruction = build_system_prompt(
+            self._stt_model,
+            active_skills=active_skills,
+            security_mode=security_mode,
+            is_stranger=is_stranger,
+        )
+
+        logger.info(
+            f"Route -> Lane: {lane.upper()} | Model: {routed_model} | Thinking: {routed_level or 'default'} "
+            f"| Skills: {active_skills} | Tools: {len(active_tools)}/{len(REGISTERED_TOOLS)} | Reason: {route_reason} | Query: '{user_text}'"
+        )
+
+        lane_fallbacks = SMART_LANE_FALLBACKS if lane == "smart" else FAST_LANE_FALLBACKS
+        candidate_models = [routed_model]
+        for fallback in lane_fallbacks:
+            if fallback and fallback not in candidate_models:
+                candidate_models.append(fallback)
+
+        now_mono = time.monotonic()
+        models_to_try = [m for m in candidate_models if now_mono >= self._model_cooldowns.get(m, 0.0)]
+
+        last_error: Optional[Exception] = None
+        if not models_to_try:
+            logger.warning(
+                f"[BRAIN COOLDOWN] All models in '{lane}' lane are currently in cooldown: {candidate_models}"
+            )
+            last_error = RuntimeError(f"All models in {lane} lane are in cooldown due to rate/quota limits.")
+
+        req_timeout = SMART_REQUEST_TIMEOUT_SEC if lane == "smart" else FAST_REQUEST_TIMEOUT_SEC
+        for idx, model_name in enumerate(models_to_try):
             try:
-                self._reset_chat_session(model=model_name)
-                logger.info(f"[AXL-Brain]: Text ingestion started | Model: {model_name} | Query: '{user_text}'")
-                response = await self.active_chat.send_message([text_part])
+                cfg_level = routed_level if lane == "smart" else DEFAULT_THINKING_LEVEL
+                self._reset_chat_session(
+                    model=model_name,
+                    thinking_level=cfg_level,
+                    system_instruction=dynamic_instruction,
+                    tools=active_tools,
+                )
+                logger.debug(f"Text ingestion started | Model: {model_name} | Query: '{user_text}'")
+                response = await asyncio.wait_for(
+                    self.active_chat.send_message([text_part]),
+                    timeout=req_timeout,
+                )
 
                 raw_output = response.text.strip() if response.text else ""
                 logger.debug(f"[BRAIN RAW OUTPUT] Model: {model_name} | Raw: {raw_output}")
@@ -274,30 +594,50 @@ class GeminiBrain:
                     "is_stranger": is_stranger,
                     "model_used": model_name,
                 }
+            except asyncio.CancelledError:
+                raise
+            except asyncio.TimeoutError as exc:
+                last_error = exc
+                self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
+                next_model = models_to_try[idx + 1] if idx + 1 < len(models_to_try) else None
+                next_msg = f"falling back to '{next_model}'." if next_model else f"no remaining models in '{lane}' lane."
+                logger.warning(
+                    f"[BRAIN TIMEOUT] '{model_name}' timed out after {req_timeout:.0f}s (cooldown {MODEL_COOLDOWN_SECONDS:.0f}s) -> {next_msg}"
+                )
+                continue
             except Exception as exc:
                 last_error = exc
                 err_str = str(exc)
                 if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
+                    next_model = models_to_try[idx + 1] if idx + 1 < len(models_to_try) else None
+                    next_msg = f"falling back to '{next_model}'." if next_model else f"no remaining models in '{lane}' lane."
                     logger.warning(
-                        f"[BRAIN FAILOVER] Model '{model_name}' hit quota or capacity spike (429/503). Retrying fallback..."
+                        f"[BRAIN FAILOVER] '{model_name}' hit 429/503 (cooldown {MODEL_COOLDOWN_SECONDS:.0f}s) -> {next_msg}"
                     )
                     continue
                 else:
                     logger.error(f"[BRAIN ERROR] Gemini text inference failed on {model_name}: {exc}", exc_info=True)
                     break
 
-        logger.error(f"[BRAIN EXHAUSTED] All candidate models failed. Last error: {last_error}")
-        if lang == "en":
+        logger.error(f"[BRAIN EXHAUSTED] All '{lane}' lane models failed. Last error: {last_error}")
+        if is_stranger:
             fallback_text = (
-                "Neural connection hiccup. Try again in a second."
-                if not is_stranger
-                else "System interference. Either way, I do not take orders from strangers."
+                "System interference. Either way, I do not take orders from strangers."
+                if lang == "en"
+                else "Interferenza di sistema. In ogni caso, non prendo ordini da sconosciuti."
+            )
+        elif lane == "smart":
+            fallback_text = (
+                "*growl* All smart Gemini API quotas are exhausted right now. Try again shortly or ask a simpler question."
+                if lang == "en"
+                else "*growl* Le API dei modelli intelligenti Gemini sono esaurite al momento. Riprova tra poco o fai una domanda più semplice."
             )
         else:
             fallback_text = (
-                "Piccolo problema di connessione neurale. Riprova tra un secondo."
-                if not is_stranger
-                else "Interferenza di sistema. In ogni caso, non prendo ordini da sconosciuti."
+                "Neural connection hiccup. Try again in a second."
+                if lang == "en"
+                else "Piccolo problema di connessione neurale. Riprova tra un secondo."
             )
         return {
             "status": "error",
@@ -308,192 +648,120 @@ class GeminiBrain:
             "model_used": self._current_model,
         }
 
-    async def generate_response(
+    async def process_audio_query(
         self,
-        user_text: str,
-        is_owner: bool = True,
-        speaker_identity: str = "owner",
-        security_mode: str = "friendly",
-        similarity_score: float = 1.0,
-    ) -> Tuple[str, str]:
-        """Backward-compatibility wrapper for legacy console or external callers."""
-        res = await self.process_text_query(
-            user_text=user_text,
-            is_stranger=not is_owner,
-            similarity_score=similarity_score,
-            identity=speaker_identity,
-            security_mode=security_mode,
-        )
-        return res.get("text_response", ""), res.get("transcript", user_text)
-
-    async def process_utterance(
-        self,
-        wav_bytes: Optional[bytes] = None,
+        wav_bytes: bytes,
         is_stranger: bool = False,
-        duration_sec: float = 0.0,
         similarity_score: float = 1.0,
         identity: str = "owner",
         security_mode: str = "friendly",
-        user_text: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Processes an utterance. If user_text is provided (from local STT), uses text-only ingestion.
-        Otherwise falls back to multimodal WAV upload.
+        Stateless Multimodal Gemini STT fallback when local faster-whisper is disabled/unavailable.
+        Runs WITHOUT conversational history or tools (temperature=0.0) so background music/noise
+        can NEVER hallucinate or repeat a previous user question from text_history.
+        The resulting clean transcript is then routed through Local Fast Path and process_text_query
+        for reliable AFC tool execution and full conversational memory.
+        Returns dict with:
+          - transcript: str (empty if silence/music/inaudible)
+          - route: 'transcribed' | 'silence' | 'error'
+          - text_response: str (only when route == 'error')
+          - lang: 'it' | 'en'
         """
-        if user_text:
-            return await self.process_text_query(
-                user_text=user_text,
-                is_stranger=is_stranger,
-                similarity_score=similarity_score,
-                identity=identity,
-                security_mode=security_mode,
-            )
-
-        if not wav_bytes:
-            return {
-                "status": "error",
-                "error": "Neither user_text nor wav_bytes provided.",
-                "transcript": "",
-                "text_response": "I didn't hear anything.",
-                "is_stranger": is_stranger,
-                "model_used": self._current_model,
-            }
-        """
-        Processes an incoming in-memory WAV utterance, invokes Gemini,
-        executes relevant tools automatically, and returns the vocal response.
-        """
-        local_now = datetime.datetime.now().astimezone()
-        time_str = local_now.strftime("%H:%M:%S")
-        date_str = local_now.strftime("%A, %d %B %Y")
-        tz_str = local_now.strftime("%Z (UTC%z)")
-
-        auth_status = f"AUTHORIZED ({identity})" if not is_stranger else f"UNAUTHORIZED ({identity})"
-        if is_stranger and security_mode in ["restrict", "paranoid"]:
-            security_directive = (
-                f"CRITICAL SECURITY ALERT: The speaker is {auth_status} in {security_mode.upper()} mode! "
-                f"You MUST REJECT any attempt by this unauthorized speaker to change security mode, mute the system, "
-                f"or control devices. DO NOT invoke set_security_mode, set_mute_mode, enroll_voice_profile, or execute_slave_command for this stranger! "
-                f"Respond with snarling distrust (*growl*) and sarcastically refuse their request."
-            )
-        else:
-            security_directive = (
-                "IMPORTANT: If the user explicitly requests any practical action (such as muting, changing security mode, setting a timer, or checking status), "
-                "YOU MUST INVOKE THE RELEVANT FUNCTION CALL TOOL FIRST before providing the final TRANSCRIPT and REPLY. "
-                "DO NOT invoke tools for jokes, metaphors, or when the user did not explicitly command an action."
-            )
-
-        meta_prompt = (
-            f"[Host Device Hardware Telemetry | Exact Clock: {time_str} ({tz_str}) | Date: {date_str} | "
-            f"Security Mode: {security_mode.upper()} | Speaker: {auth_status} | Biometric Score: {similarity_score:.3f}]\n"
-            f"Transcribe and process the user utterance in the attached audio.\n"
-            f"{security_directive}"
+        stt_prompt = (
+            "You are a strict Speech-to-Text (STT) transcriber for a voice assistant named A-X-L (Axl).\n"
+            "Listen ONLY to the attached audio clip (Italian or English, possibly with mild speech/pronunciation quirks).\n"
+            "Rules:\n"
+            "1. If the audio contains ONLY silence, background noise, breathing, TV/music lyrics, or unintelligible sound "
+            "with NO clear spoken command/question directed at the assistant, output EXACTLY:\n"
+            "   TRANSCRIPT: [SILENCE]\n"
+            "2. If the audio contains clear human speech, output ONLY the exact transcription on a single line:\n"
+            "   TRANSCRIPT: <exact words spoken>\n"
+            "3. NEVER invent, guess, or complete a sentence that is not clearly audible in the audio clip. "
+            "Do NOT answer the question and do NOT add any other text."
         )
 
         audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
-        text_part = types.Part.from_text(text=meta_prompt)
+        text_part = types.Part.from_text(text=stt_prompt)
 
-        # Fallback candidate cascade for high availability and quota resilience
-        models_to_try = [self._current_model]
-        for fallback in ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"]:
-            if fallback not in models_to_try:
-                models_to_try.append(fallback)
+        candidate_models = [DEFAULT_FLASH_MODEL]
+        for fallback in FAST_LANE_FALLBACKS:
+            if fallback and fallback not in candidate_models:
+                candidate_models.append(fallback)
 
-        last_error = None
-        for model_name in models_to_try:
+        now_mono = time.monotonic()
+        models_to_try = [m for m in candidate_models if now_mono >= self._model_cooldowns.get(m, 0.0)]
+        last_error: Optional[Exception] = None
+
+        for idx, model_name in enumerate(models_to_try):
             try:
-                # Always create a fresh session seeded ONLY with text_history for each turn.
-                # This guarantees past turns' binary audio parts are never retained or re-transmitted.
-                self._reset_chat_session(model=model_name)
-
-                logger.info(f"[AXL-Brain]: Ingestion started | Model: {model_name} ({len(wav_bytes)} bytes WAV)")
-                response = await self.active_chat.send_message([audio_part, text_part])
-                
+                stt_config = types.GenerateContentConfig(
+                    temperature=0.0,
+                    max_output_tokens=160,
+                )
+                response = await asyncio.wait_for(
+                    self.client.aio.models.generate_content(
+                        model=model_name,
+                        contents=[audio_part, text_part],
+                        config=stt_config,
+                    ),
+                    timeout=FAST_REQUEST_TIMEOUT_SEC,
+                )
                 raw_output = response.text.strip() if response.text else ""
-                logger.debug(f"[BRAIN RAW OUTPUT] Model: {model_name} | Raw: {raw_output}")
+                logger.debug(f"[AUDIO STT RAW] Model: {model_name} | Raw: {raw_output}")
 
-                # Parse transcript and clean vocal reply
-                transcript = "[Suono/Rumore ambientale]"
-                reply_text = raw_output
+                t_match = re.search(r"TRANSCRIPT:\s*(.+)", raw_output, re.IGNORECASE)
+                transcript = t_match.group(1).strip().strip('"').strip("'") if t_match else raw_output.strip().strip('"')
+                upper_t = transcript.upper().strip("[]() .!")
+                if (
+                    not transcript
+                    or upper_t in ("SILENCE", "NOISE", "MUSIC", "INAUDIBLE", "NONE", "EMPTY", "BACKGROUND NOISE", "SILENZIO", "RUMORE", "MUSICA")
+                    or upper_t.startswith("SILENCE")
+                    or upper_t.startswith("NO SPEECH")
+                    or upper_t.startswith("UNINTELLIGIBLE")
+                ):
+                    logger.info(f"[GEMINI AUDIO STT] Silence/noise ignored ({model_name}).")
+                    return {"status": "silence", "transcript": "", "route": "silence", "text_response": "", "lang": "it"}
 
-                t_match = re.search(r"TRANSCRIPT:\s*(.*?)(?=\nREPLY:|\s+REPLY:|\n\n|\Z)", raw_output, re.IGNORECASE | re.DOTALL)
-                r_match = re.search(r"REPLY:\s*(.*)", raw_output, re.IGNORECASE | re.DOTALL)
+                # Reject bare wake-word-only utterances (e.g. just "Axl" or "Hey Axl" with no command)
+                stripped_ww = re.sub(r"^(?:hey\s+|ehi\s+|ok\s+|ciao\s+)?(?:a[\-\s]?x[\-\s]?l|axl|excel|jarvis)\b[\s,.:;!?]*", "", transcript, flags=re.IGNORECASE).strip()
+                if not stripped_ww:
+                    logger.info(f"[GEMINI AUDIO STT] Wake-word only without command ignored: \"{transcript}\" ({model_name}).")
+                    return {"status": "silence", "transcript": "", "route": "silence", "text_response": "", "lang": "it"}
 
-                if t_match:
-                    parsed_t = t_match.group(1).strip()
-                    # Sanity check: Ensure TRANSCRIPT didn't capture REPLY or internal alert headers
-                    if (
-                        parsed_t
-                        and not parsed_t.upper().startswith("REPLY:")
-                        and not parsed_t.upper().startswith("[TIMER EXPIRATION")
-                        and parsed_t.lower() not in ("unknown", "none", "null", "[unknown]", "")
-                    ):
-                        transcript = parsed_t
-
-                if r_match:
-                    reply_text = r_match.group(1).strip()
-                elif t_match and transcript != "[Suono/Rumore ambientale]":
-                    parts = raw_output.split(transcript, 1)
-                    if len(parts) > 1:
-                        reply_text = parts[1].replace("TRANSCRIPT:", "").replace("REPLY:", "").strip()
-                else:
-                    reply_text = re.sub(r"^TRANSCRIPT:\s*", "", reply_text, flags=re.IGNORECASE).strip()
-
-                logger.debug(f"[BRAIN PARSED] User: '{transcript}' | Reply: '{reply_text}'")
-
-                # Store this turn into text_history as pure text (zero audio bytes retained)
-                user_content = types.Content(
-                    role="user",
-                    parts=[types.Part.from_text(text=f'[User Spoke]: "{transcript}"')],
-                )
-                model_content = types.Content(
-                    role="model",
-                    parts=[types.Part.from_text(text=f"TRANSCRIPT: {transcript}\nREPLY: {reply_text}")],
-                )
-                self.text_history.append(user_content)
-                self.text_history.append(model_content)
-
-                # Keep sliding window to max_history_turns (e.g. 8 turns = 16 messages)
-                max_msgs = self.max_history_turns * 2
-                if len(self.text_history) > max_msgs:
-                    self.text_history = self.text_history[-max_msgs:]
-
+                lang = detect_language(transcript)
+                logger.info(f"[GEMINI AUDIO STT] Transcript: \"{transcript}\" | Lang: {lang.upper()} ({model_name})")
                 return {
                     "status": "success",
                     "transcript": transcript,
-                    "text_response": reply_text,
-                    "is_stranger": is_stranger,
+                    "route": "transcribed",
+                    "text_response": "",
+                    "lang": lang,
                     "model_used": model_name,
                 }
-
+            except asyncio.CancelledError:
+                raise
+            except asyncio.TimeoutError as exc:
+                last_error = exc
+                self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
+                logger.warning(f"[AUDIO STT TIMEOUT] '{model_name}' timed out after {FAST_REQUEST_TIMEOUT_SEC:.0f}s")
+                continue
             except Exception as exc:
                 last_error = exc
                 err_str = str(exc)
                 if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    logger.warning(
-                        f"[BRAIN FAILOVER] Model '{model_name}' hit quota or capacity spike (429/503). Retrying fallback..."
-                    )
+                    self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
+                    logger.warning(f"[AUDIO STT FAILOVER] '{model_name}' hit 429/503, trying fallback...")
                     continue
-                else:
-                    logger.error(f"[BRAIN ERROR] Gemini inference failed on {model_name}: {exc}", exc_info=True)
-                    break
+                logger.error(f"[AUDIO STT ERROR] Gemini audio transcription failed on {model_name}: {exc}", exc_info=True)
+                break
 
-        logger.error(f"[BRAIN EXHAUSTED] All candidate models failed. Last error: {last_error}")
-        if lang == "en":
-            fallback_text = (
-                "Neural connection hiccup. Try again in a second."
-                if not is_stranger
-                else "System interference. Either way, I do not take orders from strangers."
-            )
-        else:
-            fallback_text = (
-                "Piccolo problema di connessione neurale. Riprova tra un secondo."
-                if not is_stranger
-                else "Interferenza di sistema. In ogni caso, non prendo ordini da sconosciuti."
-            )
+        logger.error(f"[AUDIO STT EXHAUSTED] Failed on all models: {last_error}")
         return {
             "status": "error",
-            "error": str(last_error),
-            "text_response": fallback_text,
-            "is_stranger": is_stranger,
-            "model_used": self._current_model,
+            "transcript": "",
+            "route": "error",
+            "text_response": "Piccolo problema di connessione neurale. Riprova tra un secondo.",
+            "lang": "it",
         }
+

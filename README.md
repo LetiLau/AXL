@@ -114,9 +114,9 @@ The Android companion application is built as a pure Kotlin Thin-Client Kiosk:
 - **Architecture:** Pure Kotlin (Zero NDK/JNI overhead). Employs `AudioRecord` (16kHz 16-bit Mono PCM) and `AudioTrack` paired with `OkHttp` WebSockets for ultra-low latency bidirectional audio transport with the Master Server.
 - **Key Modules:**
   - `MainActivity.kt`: Immersive sticky fullscreen kiosk WebView hosting the Master HUD (`/ui`) with OLED burn-in protection. Integrates pure HTML/JS HUD quick controls via JavascriptInterface (`window.AXLKiosk` for reload, IP config dialog, and clean exit), eliminating native floating buttons.
-  - `AudioStreamService.kt`: Persistent Foreground Service orchestrating raw PCM capture and Piper TTS audio playback. Supports `ACTION_STOP` intent broadcast to cleanly release microphone hardware locks on app exit.
-  - `IntentExecutor.kt`: Native Android Intent bridge (Media/Volume control, Spotify launch, alarms, smart appliance app dispatch).
-  - `KioskTelemetry.kt`: Hardware health monitor streaming battery level, battery charging state, battery temperature (°C) and RAM usage directly into A-X-L's HUD.
+  - `AudioStreamService.kt`: Persistent Foreground Service orchestrating raw PCM capture, Piper TTS audio playback, and a dedicated `?client=kiosk_service` control WebSocket link (`/ws/ui`) for reliable native Intent delivery. Supports `ACTION_STOP` intent broadcast to cleanly release microphone hardware locks on app exit.
+  - `IntentExecutor.kt`: Native Android Intent bridge (Media/Volume control, Spotify URI/search auto-play launch, alarms, calendar events, smart appliance app dispatch).
+  - `KioskTelemetry.kt`: Hardware health monitor streaming battery level, battery charging state, battery temperature (°C), RAM usage, Wi-Fi RSSI, and connected Bluetooth/wired audio output routes directly into A-X-L's telemetry.
 
 #### Technical Mechanism
 ##### WakeWord and command detection
@@ -200,8 +200,13 @@ To configure your environment:
 ```env
 # Gemini API Configuration
 GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-flash-lite-latest
-GEMINI_PRO_MODEL=gemini-3.1-pro-preview
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_PRO_MODEL=gemini-4-hydrogen
+GEMINI_PRO_THINKING_LEVEL=high
+GEMINI_AUTO_ROUTING=true
+
+# Optional default city for 'che tempo fa' weather queries when no city is specified
+AXL_DEFAULT_CITY=
 
 # Security Mode: 'friendly', 'restrict', or 'paranoid'
 AXL_SECURITY_MODE=friendly
@@ -213,12 +218,30 @@ AXL_SPEAKER_THRESHOLD=0.48
 # OpenWakeWord Wake-Word Detection Threshold
 # Calibrated to minimize false positives during conversational Italian speech (default: 0.48)
 AXL_WAKEWORD_THRESHOLD=0.48
+
+# Spotify Connect Web API (Requires Spotify Premium + free app on developer.spotify.com)
+SPOTIFY_CLIENT_ID=your_spotify_client_id_here
+SPOTIFY_CLIENT_SECRET=your_spotify_client_secret_here
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:8000/spotify/callback
+SPOTIFY_MARKET=IT
+# Optional comma-separated speaker aliases (e.g. sonos=Salotto)
+SPOTIFY_DEVICE_ALIASES=
 ```
+
+3. **One-Time Spotify Connect Linking (Optional, for Wi-Fi / Sonos / Multi-Device Music):**
+   - Create a free app on the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) (check **Web API**).
+   - Add `http://127.0.0.1:8000/spotify/callback` as a **Redirect URI** (loopback `127.0.0.1` only needs to be opened once on the Master PC; it is independent of your LAN/hotspot IP).
+   - Put `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` in `master_server/.env`, start the Master Server (`python src/main.py`), and visit `http://127.0.0.1:8000/spotify/login` once in a browser on the Master PC.
+   - The refresh token is saved locally in `master_server/data/spotify_token.json` (excluded from Git via `.gitignore`) and auto-refreshes afterwards.
 
 #### Phase 3: Cognitive Brain, Local STT & Dynamic Tools (`stt_engine.py`, `brain_gemini.py` & `commands.py`)
 In Phase 3, A-X-L adopts a **Two-Tiered Hybrid Intent & STT Architecture** to maximize responsiveness and minimize cloud API latency:
 - **Tier 1: On-Device Speech-to-Text (`stt_engine.py`) & Local Fast-Path Router:**
   - Utterances captured by VAD are transcribed directly on-device using **`faster-whisper`** (CTranslate2 INT8 AVX2). On CPU, inference completes in ~400–500 ms with high accuracy for conversational Italian and English technical terms.
+  - **STT Language Configuration (`AXL_STT_LANGUAGE`):**
+    - Default (`it`) forces the Italian decoder for lowest latency and works well for Italian speech mixed with common English keywords (`timer`, `Spotify`, `stop`).
+    - Setting `AXL_STT_LANGUAGE=auto` enables automatic bilingual detection strictly constrained to **`it` or `en`** (via `detect_language` probability filtering), preventing short commands like *"stop"*, *"apri"*, or *"timer"* from being misclassified as Spanish, French, or Latin while allowing natural full-sentence English queries.
+    - Note: if a specific language (`it` or `en`) is forced, Whisper skips language detection and assumes that language's phonetics (so non-native sentences need clearer articulation). On stronger CPUs, `AXL_STT_MODEL=small` + `AXL_STT_LANGUAGE=auto` is recommended for seamless bilingual speech.
   - **Local Fast-Path Intent Routing:** Deterministic operational queries are intercepted instantly in Python (< 5 ms) without querying Gemini:
     - `Timer`: e.g. *"metti un timer di 5 minuti per la pasta"* -> triggers `set_timer` and dispatches `AlarmClock.ACTION_SET_TIMER` Intent to Galaxy A33 kiosk.
     - `Alarms`: e.g. *"sveglia alle 07:30"* -> triggers `set_alarm` and dispatches `AlarmClock.ACTION_SET_ALARM` Intent to Galaxy A33 kiosk.
@@ -230,7 +253,10 @@ In Phase 3, A-X-L adopts a **Two-Tiered Hybrid Intent & STT Architecture** to ma
   - Complex conversational queries, questions, and ambiguous intents bypass the fast-path and are forwarded to **Gemini Flash-Lite** as pure text queries.
   - **Zero Audio Latency & Quota Protection:** Sending pre-transcribed text rather than raw binary audio WAVs eliminates cloud audio tokenization delays, reduces bandwidth, and completely avoids 429 quota exhaustion.
   - **Automatic Function Calling (AFC):** Registered tools in `master_server/src/commands.py`:
-    - `play_music(query, target)`: Extracted song/artist intent dispatched directly to Spotify on the Galaxy A33 kiosk.
+    - `play_music(query, target)`: Searches Spotify (`track`, `artist`, `album`, `playlist`) and starts or transfers playback via **Spotify Connect** (`spotify_controller.py`) onto any named Wi-Fi speaker (e.g. Sonos rooms `"Salotto"` / `"Sala"`, resolved automatically via **local SSDP/UPnP Sonos LAN discovery** + fuzzy matching), PC, or Android Kiosk/Bluetooth output.
+    - `media_control(action, target, volume, repeat_mode)`, `list_music_devices()`, `get_now_playing()`: Playback controls (`play`, `pause`, `next`, `previous`, `restart`, `loop`/`repeat` for track or playlist/album, `volume_up`/`down`/`set_volume`, `transfer`), live speaker/Bluetooth discovery, and now-playing queries with direct Sonos LAN UPnP fallback.
+    - `get_weather(city, days)`: Live local & multi-day forecasts via **Open-Meteo** (European ECMWF/ICON models, zero API keys), falling back to `AXL_DEFAULT_CITY` when no city is specified.
+    - `web_search(query)`: Grounded real-time web lookup via Google Search for latest news, sports scores, events, and live information.
     - `add_task(text)`, `list_tasks()`, `complete_task(task_id)`: Local persistent JSON tasks and reminders.
     - `create_calendar_event(title, date_time)`: In-memory/persistent calendar with Android CalendarContract Intent dispatch.
     - `execute_slave_command(command, target)`: Remote system automation on slave nodes.
@@ -240,7 +266,7 @@ In Phase 3, A-X-L adopts a **Two-Tiered Hybrid Intent & STT Architecture** to ma
 - **Biometric Distrust Integration:** The speaker identity evaluated by CAM++ (`is_stranger` flag) is injected into the cognitive prompt:
   - If **Owner**: A-X-L behaves with loyal efficiency and executes commands.
   - If **Stranger**: A-X-L enters distrust mode, barking or sarcastically refusing to execute sensitive commands or access personal data.
-- **Dynamic Model Escalation & Switching:** Standard interactions run on ultra-low-latency flash models (`gemini-flash-lite-latest` / `gemini-3.5-flash`), with planned runtime model switching (`GeminiBrain.set_model`) to escalate to Pro models (`gemini-3.1-pro-preview`) via voice or UI when complex tasks are requested.
+- **Dynamic Model Escalation & Switching:** Everyday commands and quick queries run on `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), while `GeminiBrain.select_model_for_query()` automatically escalates coding, math/exam reasoning, detailed explanations, or explicit *"usa hydrogen / ragiona bene"* prompts to `GEMINI_PRO_MODEL` (default `gemini-4-hydrogen` with `GEMINI_PRO_THINKING_LEVEL=high`). Supports manual switching via `GeminiBrain.set_model()`.
 - **Clean Terminal Telemetry & Model Awareness:** Terminal output is streamlined to eliminate dialogue duplication. The Master server centrally prints single authoritative dialogue events (`>>> [USER HEARD] <<<` and `>>> [A-X-L SPEAKS] <<<`), while the Cognitive Brain explicitly logs model readiness and invocation (`[AXL-Brain]: Cognitive Core ready | Active Model: ...`). Pre-trigger wake-word probes and third-party SDK chatter are silenced from the standard terminal stream.
 - **Hybrid Neural TTS Engine & Authentic Canine SFX (`tts_engine.py`):** 
   - Studio-grade speech synthesis combining Microsoft Edge Neural TTS (**Diego** for Italian with tuned `+10%` pacing and tight conversational cadence) with Piper ONNX (**Bryce** for English with Tony Stark/Jarvis persona). Includes on-device local Piper fallback (**Miro** / **Riccardo**), text normalization, and acoustic echo feedback prevention.

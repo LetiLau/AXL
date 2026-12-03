@@ -13,6 +13,9 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -61,6 +64,9 @@ class AudioStreamService : Service() {
     // Audio In / Out
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
+    private var agc: AutomaticGainControl? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
 
     // OkHttp & Sockets
     private val okHttpClient = OkHttpClient.Builder()
@@ -211,30 +217,36 @@ class AudioStreamService : Service() {
         val recordBufSize = maxOf(minRecordBuf, CHUNK_SIZE_BYTES * 8)
 
         try {
-            // First attempt: VOICE_RECOGNITION (prefers clean beamformed speech without echo)
-            var record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                recordBufSize
+            // Try CAMCORDER first (far-field room mic gain), then VOICE_RECOGNITION, then MIC
+            val audioSources = listOf(
+                MediaRecorder.AudioSource.CAMCORDER to "CAMCORDER",
+                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
+                MediaRecorder.AudioSource.MIC to "MIC"
             )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                Log.w(TAG, "VOICE_RECOGNITION not initialized, falling back to MIC source.")
-                record.release()
-                record = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
+            var record: AudioRecord? = null
+            var activeSourceName = ""
+            for ((source, label) in audioSources) {
+                val candidate = AudioRecord(
+                    source,
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     recordBufSize
                 )
+                if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    record = candidate
+                    activeSourceName = label
+                    break
+                }
+                Log.w(TAG, "$label audio source not initialized, trying next fallback.")
+                candidate.release()
             }
 
-            if (record.state == AudioRecord.STATE_INITIALIZED) {
+            if (record != null) {
+                attachFarFieldAudioEffects(record.audioSessionId)
                 record.startRecording()
                 audioRecord = record
-                Log.i(TAG, "AudioRecord initialized and recording successfully.")
+                Log.i(TAG, "AudioRecord initialized ($activeSourceName) and recording successfully.")
             } else {
                 Log.e(TAG, "AudioRecord failed to initialize in any audio source mode.")
             }
@@ -242,6 +254,43 @@ class AudioStreamService : Service() {
             Log.e(TAG, "Missing RECORD_AUDIO permission: ${e.message}")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start AudioRecord: ${e.message}", e)
+        }
+    }
+
+    private fun attachFarFieldAudioEffects(audioSessionId: Int) {
+        try {
+            if (AutomaticGainControl.isAvailable()) {
+                agc = AutomaticGainControl.create(audioSessionId)?.apply {
+                    enabled = true
+                }
+                Log.i(TAG, "Hardware AGC attached (enabled=${agc?.enabled}).")
+            } else {
+                Log.i(TAG, "Hardware AGC not available on this device.")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to attach AGC: ${e.message}")
+        }
+
+        try {
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(audioSessionId)?.apply {
+                    enabled = true
+                }
+                Log.i(TAG, "Hardware NoiseSuppressor attached (enabled=${noiseSuppressor?.enabled}).")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to attach NoiseSuppressor: ${e.message}")
+        }
+
+        try {
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(audioSessionId)?.apply {
+                    enabled = true
+                }
+                Log.i(TAG, "Hardware AcousticEchoCanceler attached (enabled=${echoCanceler?.enabled}).")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to attach AcousticEchoCanceler: ${e.message}")
         }
     }
 
@@ -435,6 +484,15 @@ class AudioStreamService : Service() {
         streamJob?.cancel()
         streamJob = null
         streamScope = null
+
+        try {
+            agc?.release()
+            noiseSuppressor?.release()
+            echoCanceler?.release()
+        } catch (_: Exception) {}
+        agc = null
+        noiseSuppressor = null
+        echoCanceler = null
 
         try {
             audioRecord?.stop()

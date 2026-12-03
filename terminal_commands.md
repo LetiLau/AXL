@@ -6,7 +6,7 @@ Chi digita in questa console ha accesso fisico o via SSH alla macchina Master (T
 *   I comandi della console **non richiedono autenticazione biometrica vocale**.
 *   Bypassa le restrizioni delle modalità `restrict` o `paranoid`.
 *   Supporta comandi e sottocomandi bilingui (**Inglese** e **Italiano**).
-*   Se digiti testo senza il prefisso `/`, viene automaticamente inoltrato come domanda a Gemini Brain (`/ask <testo>`).
+*   Se digiti testo senza il prefisso `/`, viene automaticamente inoltrato come domanda ad AXL (`/ask <testo>`).
 
 ---
 
@@ -14,16 +14,18 @@ Chi digita in questa console ha accesso fisico o via SSH alla macchina Master (T
 
 | Azione | Comandi accettati (Alias EN / IT) | Sintassi ed Esempi |
 |---|---|---|
-| **Parlare via TTS** | `/speak`, `/say`, `/answer`, `/parla`, `/rispondi` | `/speak <testo>`<br>`/speak --it Ciao A-X-L`<br>`/speak --en Systems online` |
+| **Parlare via TTS** | `/speak`, `/say`, `/answer`, `/parla`, `/rispondi` | `/speak <testo>`<br>`/speak --it Ciao io sono A-X-L`<br>`/speak --en Systems online` |
 | **Interrogare Gemini** | `/ask`, `/query`, `/q`, `/chiedi`, `/domanda` | `/ask <domanda>`<br>*(oppure digita direttamente la frase senza `/`)* |
 | **Gestione Task** | `/tasks`, `/task`, `/compiti`, `/promemoria`, `/todo` | `/tasks add <descrizione>`<br>`/tasks list` *(mostra compiti di oggi)*<br>`/tasks list --all` *(tutti i compiti)*<br>`/tasks done <id>`<br>`/tasks remove <id>`<br>`/tasks clear` |
 | **Calendario** | `/calendar`, `/cal`, `/calendario` | `/calendar add <titolo> [data/ora]`<br>`/calendar list` *(mostra eventi di oggi)*<br>`/calendar list --all` *(tutti gli eventi)*<br>`/calendar remove <id>` |
 | **Modalità Sicurezza** | `/mode`, `/modalita`, `/security`, `/sicurezza` | `/mode friendly` (o `amichevole`)<br>`/mode restrict` (o `restrittiva`)<br>`/mode paranoid` (o `paranoica`) |
 | **Muto / Ascolto** | `/mute`, `/muto` / `/unmute`, `/smuta` | `/mute` *(disattiva microfoni)*<br>`/unmute` *(riattiva microfoni)* |
 | **Telemetria Visore** | `/telem`, `/telemetry`, `/telemetria` | `/telem server`<br>`/telem slave`<br>`/telem kiosk`<br>`/telem off` |
+| **Spotify & Speaker** | `/spotify`, `/music`, `/musica` | `/spotify status`<br>`/spotify devices`<br>`/spotify now`<br>`/spotify play Queen --on sonos`<br>`/spotify transfer salotto`<br>`/spotify pause` / `next` / `prev` / `restart`<br>`/spotify loop [track\|context\|off\|toggle]`<br>`/spotify vol 40 sonos` |
 | **Client Audio** | `/audio` | `/audio status` *(mostra sorgente PCM attiva)*<br>`/audio kick` *(disconnette client audio)* |
 | **Stato Sistema** | `/status`, `/info`, `/stato` | `/status` *(ispezione runtime e nodi connessi)* |
 | **Stop Voce** | `/stop`, `/halt`, `/zitto`, `/taci` | `/stop` *(interrompe l'altoparlante all'istante)* |
+| **Memoria Gemini** | `/clear_memory`, `/reset_memory`, `/forget`, `/dimentica`, `/pulisci_memoria`, `/memory`, `/memoria` | `/clear_memory` *(svuota la memoria conversazionale)*<br>`/memory status` *(mostra i turni in memoria)*<br>`/memory clear` *(svuota la memoria e resetta la chat)* |
 | **Pulisci Schermo** | `/clear`, `/cls` | `/clear` |
 | **Manuale Help** | `/help`, `/h`, `/?`, `/aiuto` | `/help` |
 
@@ -98,3 +100,17 @@ Gli eventi sono registrati su `master_server/data/calendar.json` e inoltrati al 
 2.  **Promemoria Samsung & Microsoft To Do**:
     *   L'app nativa Promemoria di Samsung si sincronizza con Microsoft To Do tramite Samsung Cloud.
     *   Nelle note post-sviluppo è predisposta l'integrazione delle API Microsoft Graph / To Do per leggere e aggiornare direttamente i promemoria del telefono.
+
+---
+
+### 5. Memoria Conversazionale di Gemini (`/clear_memory`, `/memory`)
+[`GeminiBrain`](master_server/src/brain_gemini.py) mantiene in RAM l'array `text_history` (fino a 8 turni / 16 messaggi) per dare contesto alle conversazioni successive:
+*   Ispezionare quanti turni sono attualmente in memoria:
+    ```bash
+    /memory status
+    ```
+*   Svuotare l'array `text_history` e resettare la sessione chat attiva di Gemini:
+    ```bash
+    /clear_memory
+    # oppure: /reset_memory, /forget, /dimentica, /memory clear
+    ```

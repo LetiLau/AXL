@@ -14,9 +14,12 @@ from typing import Any, Optional
 
 from task_manager import task_manager
 from tts_engine import detect_language
-from commands import get_random_dog_sound
+from commands import get_random_dog_sound, play_music, media_control, list_music_devices, get_now_playing
+from logging_utils import make_colored_print
+from spotify_controller import spotify_controller
 
 logger = logging.getLogger("AXL-Console")
+print = make_colored_print()
 
 
 class ConsoleManager:
@@ -170,8 +173,6 @@ class ConsoleManager:
                     "user_text": f"[{cmd_name} from console]" if is_en else f"[{cmd_name} da console]",
                     "axl_text": reply,
                 })
-                if self.stream_manager.tts and self.stream_manager.active_client:
-                    await self.stream_manager.speak_text(reply, lang="en" if is_en else "it")
                 print(f"[Console] {reply}")
 
             # 6. TELEMETRY HUD
@@ -195,7 +196,11 @@ class ConsoleManager:
             elif cmd_name in ["/calendar", "/cal", "/calendario"]:
                 await self._handle_calendar_command(args_str)
 
-            # 9. AUDIO LINK
+            # 9. SPOTIFY & WI-FI SPEAKERS
+            elif cmd_name in ["/spotify", "/music", "/musica"]:
+                await self._handle_spotify_command(args_str)
+
+            # 10. AUDIO LINK
             elif cmd_name == "/audio":
                 subcmd = args_str.lower().strip()
                 if subcmd in ["status", "info", "stato"]:
@@ -228,6 +233,33 @@ class ConsoleManager:
             elif cmd_name in ["/clear", "/cls"]:
                 os.system("clear" if os.name != "nt" else "cls")
 
+            # 13. GEMINI MEMORY MANAGEMENT
+            elif cmd_name in ["/clear_memory", "/reset_memory", "/forget", "/dimentica", "/pulisci_memoria"]:
+                brain = self.stream_manager.brain
+                if not brain:
+                    print("[Console] Error: Gemini Brain is not initialized.")
+                else:
+                    prev_count = len(brain.text_history)
+                    brain.reset_session()
+                    print(f"[Console] Gemini conversational memory cleared ({prev_count} message(s) removed; session reset).")
+
+            elif cmd_name in ["/memory", "/memoria"]:
+                brain = self.stream_manager.brain
+                if not brain:
+                    print("[Console] Error: Gemini Brain is not initialized.")
+                else:
+                    sub = args_str.lower().strip()
+                    if sub in ["clear", "reset", "pulisci", "dimentica"]:
+                        prev_count = len(brain.text_history)
+                        brain.reset_session()
+                        print(f"[Console] Gemini conversational memory cleared ({prev_count} message(s) removed; session reset).")
+                    elif sub in ["", "status", "info", "stato"]:
+                        msg_count = len(brain.text_history)
+                        turns = msg_count // 2
+                        print(f"[Console] Gemini memory: {turns}/{brain.max_history_turns} turns ({msg_count} messages) in text_history.")
+                    else:
+                        print("[Console] Usage: /memory [status | clear]")
+
             else:
                 print(f"[Console] Unknown command '{cmd_name}'. Type /help for available commands.")
         except Exception as exc:
@@ -250,7 +282,7 @@ class ConsoleManager:
             text_to_speak = text_to_speak.split(maxsplit=1)[1]
 
         detected = lang_override or self.stream_manager.tts._detect_language(text_to_speak)
-        lang_label = "Italian (Diego)" if detected == "it" else "English (Bryce/Christopher)"
+        lang_label = "Italian (Diego / Giovanni fallback)" if detected == "it" else "English (Piper Bryce)"
         print(f"[Console] Vocalizing [{lang_label}]: \"{text_to_speak}\"...")
 
         await self.stream_manager.broadcast_ui({
@@ -258,10 +290,8 @@ class ConsoleManager:
             "user_text": "[Admin Console]",
             "axl_text": text_to_speak,
         })
-        success = await self.stream_manager.speak_text(text_to_speak, lang=lang_override)
-        if success:
-            print("[Console] Audio streamed successfully to client.")
-        else:
+        success = await self.stream_manager.speak_text(text_to_speak, lang=detected)
+        if not success:
             print("[Console] Notice: No audio client connected or synthesis failed.")
 
     async def _handle_stranger_test_command(self, args_str: str):
@@ -433,6 +463,119 @@ class ConsoleManager:
         else:
             print("[Console] Usage: /calendar <add <title> [datetime] | list [--all] | remove <id>>")
 
+    async def _handle_spotify_command(self, args_str: str):
+        """Admin command handler for inspecting and controlling Spotify Connect and Sonos speakers."""
+        subparts = args_str.split(maxsplit=1)
+        sub = subparts[0].lower() if subparts else "status"
+        arg = subparts[1].strip() if len(subparts) > 1 else ""
+
+        if sub in ["status", "stato"]:
+            cfg = spotify_controller.is_configured()
+            auth = spotify_controller.is_authenticated()
+            print(f"[Spotify] Configured (.env): {cfg} | Authenticated: {auth} | Redirect URI: {spotify_controller.redirect_uri}")
+            if cfg and not auth:
+                print("[Spotify] Open http://127.0.0.1:8000/spotify/login on the Master PC to authorize.")
+            if auth:
+                print(f"[Spotify] {await asyncio.to_thread(get_now_playing)}")
+        elif sub in ["devices", "speakers", "ls", "list", "dispositivi"]:
+            res = await asyncio.to_thread(list_music_devices)
+            print(f"[Spotify Devices] {res}")
+        elif sub in ["pair", "accoppia", "zeroconf"]:
+            res = await asyncio.to_thread(spotify_controller.pair_zeroconf, 60)
+            print(f"[Spotify Pair] {res.get('message')}")
+        elif sub in ["sonos-accounts", "accounts", "sn"]:
+            info = await asyncio.to_thread(spotify_controller.inspect_sonos_spotify_accounts)
+            if not info.get("ok"):
+                print(f"[Sonos] {info.get('message')}")
+                return
+            print(f"[Sonos] Room: {info['room']} ({info['ip']}) | Active queue: sid={info['active_queue_sid']} sn={info['active_queue_sn']} token={info['active_queue_token']}")
+            print(f"[Sonos] Pinned in .env (SONOS_SPOTIFY_SN): {info['env_forced_sn'] or 'auto (not pinned)'}")
+            accs = info.get("accounts") or []
+            if accs:
+                for a in accs:
+                    print(f"  - sn={a.get('sn')} | type={a.get('type')} | user='{a.get('username')}' | nick='{a.get('nickname')}'")
+            else:
+                print("  (Sonos firmware did not expose /status/accounts XML; use '/spotify sonos-test <1|2>' to test which sn belongs to your account)")
+        elif sub == "sonos-test":
+            sn_val = arg.split()[0].strip() if arg else ""
+            if not sn_val.isdigit():
+                print("[Console] Usage: /spotify sonos-test <sn_number> (e.g. /spotify sonos-test 1 or 2)")
+                return
+            sonos_list = await asyncio.to_thread(spotify_controller.discover_sonos_speakers, 1.5, True)
+            coords = [s for s in sonos_list if s.get("is_coordinator", True)] or sonos_list
+            if not coords:
+                print("[Sonos] No Sonos speaker found on Wi-Fi LAN.")
+                return
+            item = await asyncio.to_thread(spotify_controller.search_spotify, "Waterloo ABBA", "track")
+            if not item:
+                print("[Sonos] Could not search Spotify track for test.")
+                return
+            ok = await asyncio.to_thread(spotify_controller.play_spotify_item_on_sonos_upnp, coords[0], item, 8, sn_val)
+            print(f"[Sonos Test sn={sn_val}] ok={ok} -> Check your Spotify app to see which account started playing!")
+        elif sub in ["now", "current", "playing"]:
+            res = await asyncio.to_thread(get_now_playing)
+            print(f"[Spotify Now] {res}")
+        elif sub in ["play", "riproduci"]:
+            if not arg:
+                res = await asyncio.to_thread(media_control, "play")
+                print(f"[Spotify] {res}")
+                return
+            target = ""
+            query = arg
+            if " --on " in arg:
+                query, target = arg.split(" --on ", 1)
+            res = await asyncio.to_thread(play_music, query.strip(), target.strip())
+            print(f"[Spotify] {res}")
+        elif sub in ["transfer", "move", "sposta"]:
+            if not arg:
+                print("[Console] Usage: /spotify transfer <speaker_name>")
+                return
+            res = await asyncio.to_thread(play_music, "", arg)
+            print(f"[Spotify] {res}")
+        elif sub in ["pause", "stop", "pausa", "next", "prev", "previous", "resume", "restart", "rewind"]:
+            action_name = "previous" if sub == "prev" else ("pause" if sub == "pausa" else sub)
+            res = await asyncio.to_thread(media_control, action_name, arg)
+            print(f"[Spotify] {res}")
+        elif sub in ["loop", "repeat", "ripeti"]:
+            lparts = arg.split(maxsplit=1) if arg else []
+            first = lparts[0].lower().strip() if lparts else ""
+            if first in ["track", "song", "canzone", "brano", "context", "playlist", "album", "off", "toggle", "cycle"]:
+                rep_mode = first
+                tgt = lparts[1].strip() if len(lparts) > 1 else ""
+            else:
+                rep_mode = "toggle"
+                tgt = arg
+            res = await asyncio.to_thread(media_control, "loop", tgt, None, rep_mode)
+            print(f"[Spotify] {res}")
+        elif sub in ["vol", "volume"]:
+            vol_arg = arg
+            tgt = ""
+            if " --on " in vol_arg:
+                vol_arg, tgt = [x.strip() for x in vol_arg.split(" --on ", 1)]
+            vparts = vol_arg.split(maxsplit=1)
+            if not vparts:
+                print("[Console] Usage: /spotify vol <0-100|up|down|mute> [--on <speaker>]")
+                return
+            first_v = vparts[0].lower()
+            if not tgt and len(vparts) > 1:
+                tgt = vparts[1].strip()
+            if first_v in ("up", "+"):
+                res = await asyncio.to_thread(media_control, "volume_up", tgt, None)
+            elif first_v in ("down", "-"):
+                res = await asyncio.to_thread(media_control, "volume_down", tgt, None)
+            elif first_v == "mute":
+                res = await asyncio.to_thread(media_control, "mute", tgt, None)
+            else:
+                try:
+                    vol = int(first_v)
+                except ValueError:
+                    print("[Console] Volume must be an integer (0-100) or up/down/mute.")
+                    return
+                res = await asyncio.to_thread(media_control, "set_volume", tgt, vol)
+            print(f"[Spotify] {res}")
+        else:
+            print("[Console] Usage: /spotify <status | devices | pair | sonos-accounts | sonos-test <1|2> | now | play <query> [--on <speaker>] | transfer <speaker> | pause | resume | next | prev | restart | loop [track|context|off|toggle] [speaker] | vol <0-100|up|down|mute> [--on <speaker>]>")
+
     def _print_status(self):
         sec_mode = self.stream_manager.verifier.security_mode if self.stream_manager.verifier else "unknown"
         profiles = list(self.stream_manager.verifier.enrolled_profiles.keys()) if self.stream_manager.verifier else []
@@ -455,7 +598,7 @@ class ConsoleManager:
     def _print_help(self):
         print("\n--- ADMIN CONSOLE COMMANDS (Minecraft-style) ---")
         print(" /speak <text>            : Synthesizes TTS and plays on audio client (/say, /answer, /parla)")
-        print("                            (Auto-detects Italian or English; use --en or --it to force)")
+        print("                            (Auto-detects Italian [Diego/Giovanni] or English [Piper Bryce]; use --en or --it)")
         print(" /ask <query>             : Queries Gemini Brain as Admin and speaks the answer (/q, /chiedi)")
         print(" /stranger_test [query]   : Simulates unauthorized stranger input in RESTRICT/PARANOID mode (/stranger)")
         print(" /tasks [add|list|done|rm]: Manages to-do task list (/tasks add buy milk, /tasks done 1)")
@@ -463,9 +606,11 @@ class ConsoleManager:
         print(" /mode <mode>             : Sets security mode (friendly | restrict | paranoid)")
         print(" /mute / /unmute          : Disables or re-enables microphone audio listening (/muto)")
         print(" /telem <target|off>      : Toggles telemetry HUD on Visor (server | slave | kiosk | off)")
+        print(" /spotify <subcmd>        : Spotify Connect & Sonos control (status | devices | play <q> [--on <spk>] | pause | next | prev | loop [track|context|off] | vol <0-100>)")
         print(" /audio <status|kick>     : Inspects or disconnects the active audio stream client")
         print(" /status                  : Shows system health, connected screens, and biometric profiles")
         print(" /stop                    : Stops A-X-L vocal speech immediately (/halt, /zitto)")
+        print(" /clear_memory            : Clears Gemini conversational memory & resets session (/forget, /memory clear)")
         print(" /clear                   : Clears the terminal screen")
         print(" /help                    : Displays this command manual")
         print("------------------------------------------------\n")

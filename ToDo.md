@@ -120,7 +120,7 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
         - Rimosso il riquadro pulsante `WS: ONLINE/OFFLINE` dalla tray superiore destra dei comandi per evitare confusione con i bottoni interattivi.
         - Spostato direttamente sotto alla scritta `TACTICAL AI // NODE-01` in alto a sinistra sotto forma di linea di stato essenziale, con punto luminoso e testo ciano brillante (`WS: ONLINE`), rosso allerta (`WS: OFFLINE`) o ambra (`WS: CONNECTING`), privo di cornici o bottoni ingombranti.
       - **Sincronizzazione Reale Tasto STOP & Durata Riproduzione:** Corretto il ciclo di vita dello stato `SPEAKING`. In precedenza la trasmissione WiFi terminava in 0.3s e riportava il visore in `IDLE`, facendo sparire il tasto STOP mentre l'altoparlante del client continuava a parlare per 10 secondi. Ora `speak_text()` mantiene `is_speaking = True` e il tasto rosso STOP pulsante per l'intera durata effettiva dell'audio.
-      - **Silenziamento Istantaneo (Vocal Abort):** La pressione di STOP sul visore invia il comando di abort a livello di rete, azzera i buffer del server e invia `"STOP"` al client audio, scatenando lo svuotamento hardware (`AudioTrack.flush()` su Android e `sd.stop()` su PC) per zittire A-X-L all'istante.
+      - **Silenziamento Istantaneo (Vocal & Cognitive Abort da Qualsiasi Stato):** La pressione di STOP sul visore è attiva e disponibile in qualsiasi momento in cui A-X-L è occupato (`SPEAKING`, `THINKING` / elaborazione cognitiva Gemini, o `LISTENING`). Invia l'abort immediato al Master Server che cancella il task di query Gemini (`_active_brain_task`), il task di comando (`_active_command_task`), azzera la pipeline audio e invia `"STOP"` al client audio (`AudioTrack.flush()` su Android e `sd.stop()` su PC). La grafica del visore torna istantaneamente a riposo in Standby (`STANDBY // PASSIVE SURVEILLANCE`, `ACOUSTIC ARRAY: ACTIVE (16kHz PCM)`), ripristinando il fumetto su IDLE e il tasto `[ 💬 ASK ME... ]`, preservando a schermo sia la trascrizione dell'utente che la risposta testuale di A-X-L così da poter completare la lettura in silenzio senza vederle resettate.
       - **Risoluzione Troncamento Messaggi Lunghi:** Eliminata l'alterazione forzata della punteggiatura (sostituzione dei punti con virgole) che causava l'esaurimento del buffer prosodico neurale di Edge-TTS e Piper, e inibito l'audio microfonico per tutta la durata del parlato per evitare che A-X-L si auto-ascoltasse e interrompesse le proprie risposte lunghe.
 11. [x] **Nodo Slave (Fedora/Windows):** Scrittura di `slave_daemon.py` per esporre telemetria (`psutil`: CPU, RAM, temperature, GPU dedicate/integrate, ventole) e ricevere dal Master i webhook per eseguire script o comandi di sistema. Visualizzazione split-layout HUD in tempo reale sul visore.
 
@@ -173,7 +173,22 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
       - **Connessione Istantanea & Heartbeat Real-Time 1Hz per i Mini-Slider del Server:**
         - I cursori compatti in alto (CPU, GPU, MEM + temp CPU) ora si collegano istantaneamente all'avvio dell'app tramite richiesta immediata `REQUEST_SERVER_TELEMETRY` all'apertura del WebSocket e all'evento `INIT`, senza dover più attivare e disattivare la telemetria del master dal riquadro.
         - Frequenza aumentata a 1.0s (1 Hz effettivo in tempo reale sia lato client che backend) e processo in background permanente durante il ciclo di vita del server.
-        - **Fix Sovrapposizione Header:** Eliminato il margine negativo (`margin-top: -6px`) e impostato un offset pulito verso il basso (`margin-top: 5px` su desktop e `4px` su mobile landscape), staccando visivamente gli slider dalla linea orizzontale di confine dell'header.
+        - **Fix Sovrapposizione Header & Allineamento a Destra:** Eliminato il margine negativo (`margin-top: -6px`), rimosso il padding destro superfluo (`padding: 0`) allineando perfettamente il bordo destro dei mini slider ai pulsanti sovrastanti dell'header (`fullscreen` / `settings`), con offset pulito di 5px verso il basso.
+        - **Allarmi Termici e di Carico Disaccoppiati (Scritta CPU, Slider e Temperatura Indipendenti):**
+          - Se la temperatura della CPU supera la soglia critica (>= 80°C): diventano rossi il **numero** (`miniCpuTemp`) e la **scritta CPU** (`miniCpuLabel`), mentre lo slider del carico rimane del colore legato unicamente all'uso effettivo della CPU.
+          - Se l'uso della CPU è alto (>= 85%): diventano rossi lo **slider** (`miniCpuFill`) e la **scritta CPU** (`miniCpuLabel`), mentre la temperatura rimane del colore standard senza allarmi termici spuri.
+          - Se entrambi i parametri sono alti (CPU molto carica e molto calda): tutti e tre gli elementi (scritta CPU, numero temperatura e slider carico) diventano rossi all'unisono.
+        - **Scalatura Avatar Cane e Separazione Verticale su Mobile / Kiosk:**
+          - Risolta la collisione visiva tra la capsula di stato `#visor-sub-label` (`"ACOUSTIC ARRAY: ACTIVE (16kHz PCM)"`) e la striscia biometrica (`CONFIDENCE` slider e testo sottostanti).
+          - Ricalibrato `.visor-core-box` su schermi compatti e landscape mobile da 180px/155px a 140px (125px con telemetria attiva) con vincolo dinamico `calc(100vh - 215px)` che sconta l'ingombro reale del banner e del footer, compattando `.visor-status-box` e `.state-sub` per garantire oltre 25px di margine pulito di separazione senza toccare il layout desktop PC.
+        - **Ancoraggio Assoluto Zero-Footprint Mini Telemetria (`#server-mini-telem`):**
+          - Spostato `#server-mini-telem` all'interno dell'header con posizionamento assoluto (`position: absolute; right: 0; top: calc(100% + 4px); width: max-content`).
+          - I mini slider occupano unicamente il proprio spazio compatto in alto a destra senza più estendersi invisibilmente per l'intera larghezza dello schermo (`width: 100%`) nel flusso flex principale.
+          - Eliminata la spinta verso il basso: il pannello di telemetria completo (Slave, Kiosk, Master) guadagna ~18px verticali sul lato sinistro, posizionandosi armoniosamente sotto la barra dell'header e lasciando ampio spazio libero sopra la striscia biometrica (`CONFIDENCE`), azzerando ogni collisione.
+        - **Stato Grigio/Rosso dei Pulsanti Tattici (`[MIC]` e `[ASK ME]`) su Disconnessione Server:**
+          - Quando il Master Server WebSocket è disconnesso (`WS: OFFLINE`), i pulsanti `[MIC]` e `[ASK ME]` passano automaticamente a un tema grigio scuro ardesia con bordi e testi in rosso allerta (`color: #ff6b81`, border e glow rossi), eliminando l'ingannevole look verde/ciano quando il server è spento o non raggiungibile.
+          - Le etichette si aggiornano in `MIC: OFFLINE` e `ASK: OFFLINE` con cursore di avviso e disabilitazione delle azioni; toccando o cliccando i pulsanti mentre sono offline viene tentata immediatamente la riconnessione WebSocket verso il server.
+          - Al ritorno della connessione (`WS: ONLINE`), i pulsanti tornano all'istante al loro stile standard (ciano brillante per il microfono e verde cyber / amber / red in base alla modalità di sicurezza per ASK ME).
 
 17. [x] **Console Terminale Server (Minecraft-Style REPL & Admin Slash Commands):** Implementata console server interattiva in background (`console_manager.py`) nel terminale del Master. Chi digita nel terminale opera con privilegi root/Admin bypassando i guardrail vocali. Supporta comandi slash bilingui: `/speak` (vocal test su client con language detection automatica o flag `--en`/`--it`), `/ask` (query diretta a Gemini Brain), `/tasks` (aggiunta/elenco compiti filtrati di default per oggi salvati su `data/tasks.json`), `/calendar` (creazione/elenco eventi filtrati di default per oggi su `data/calendar.json`), `/mode`, `/mute`, `/telem`, `/audio`, `/status`, `/stop`, `/help`. Documentazione salvata in `terminal_commands.md`.
 18. [x] **Gestione Client Audio Concorrenti & Takeover Dinamico (`/ws/audio`):** Implementata gestione graziosa del passaggio tra sorgenti audio. Se si collega un nuovo client audio (es. Galaxy A33 o PC), il Master disconnette in modo pulito il vecchio stream (`code=1000`) e accoglie il nuovo senza errori né riavvii. Separazione architetturale tra Visori UI (multipli schermi simultanei su `/ws/ui` come tablet o browser) e Streaming Microfono/Cassa (singolo stream attivo su `/ws/audio`).
@@ -199,11 +214,28 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
         - `stranger` / `alert`: animazione cane aggressivo / snarl ringhio verso estranei
         - `music` / `balletto`: cane con console DJ o balletto / movimento a ritmo quando suona musica o in festeggiamenti
         - `speaking`: muso che dialoga sincronizzato con la voce Piper TTS
-      - [ ] Fumetto che indica lo stato di axl. Utile per gestire in futuro le animazioni ma avere l'architettura già pronta (not per speaking)
+      - [x] **Fumetto Tattico Contestuale sopra Avatar Cane (`#axl-speech-bubble`):**
+        - Architettura fumetto pronta, posizionato a destra della testa del cane (`left: 80%`, `width: max-content`) per evitare ogni sovrapposizione visiva sul modello 3D video, con coda/puntatore orientato a sinistra verso la testa/muso del cane. Layout responsive ottimizzato per PC Desktop, Tablet e Mobile Kiosk (Galaxy A33 Landscape & Portrait senza wrapping verticale). Predisposta per riposizionamento dinamico al variare delle animazioni future.
+        - **Regola Dinamica Layout Kiosk (Musica + Telemetria):**
+          - Se sono attivi **contemporaneamente** sia il Player Musicale che il Pannello Telemetrico (`body.music-active.telemetry-active`), lo stage centrale è stretto tra i due pannelli laterali, quindi il fumetto si sposta automaticamente **sopra la testa del cane** (`top: -18px; left: 50%`) con la coda orientata verso il basso.
+          - Se è attivo **uno solo dei due** (solo musica OPPURE solo telemetria) oppure **nessuno**, lo spazio a destra dell'avatar è libero: il fumetto si posiziona automaticamente a **destra del cane nella sua posizione classica** con coda orientata a sinistra.
+        - **Sincronizzazione Bidirezionale Player Musicale (Kiosk <-> Web Browser):**
+          - Implementati eventi WebSocket `TOGGLE_MUSIC_PLAYER` e `MUSIC_PLAYER_MODE`: la chiusura o la riapertura del widget musicale da qualsiasi client (browser desktop o Kiosk Android) sincronizza istantaneamente lo stato di visibilità su tutti i nodi collegati, esattamente come accade per la telemetria.
+        - **Stile Cyberpunk Glassmorphic A-X-L:** Sfondo scuro semitrasparente blur, bordo neon, tipografia Share Tech Mono, micro-animazione pop all'apparizione e al cambio stato.
+        - **Quote Divertenti Contestuali in Inglese:**
+          - `IDLE`: *"Waiting for ya..."*, *"100% good tactical boy."*, *"Scanning room for snacks... err, threats."*, *"Say 'Hey Jarvis' to wake me up!"*, *"Cyber-tail wagging at 60 FPS."* (rotazione automatica ogni 14s e al click/tap sul fumetto).
+          - `MUTE`: *"I've headphones, can't hear you!"*, *"Sensors muted! La la la..."*, *"Microphone blocked! Safe mode on."*
+          - `LISTENING`: *"Ears up! I'm all ears..."*, *"Acoustic array locked on."*, *"Go ahead, speak up!"*
+          - `THINKING`: *"Consulting Gemini neural net..."*, *"Crunching bytes, hang on!"*, *"Quantum gears turning..."*
+          - `ALERT`: *"INTRUDER DETECTED! Grrr..."*, *"Stranger danger! Step back!"*, *"Targeting reticles locked!"*
+          - `OFFLINE`: Passaggio automatico al tema rosso/grigio tattico: *"LOST LINK // Server is offline..."*, *"OFFLINE: Master ThinkPad is gone!"*, *"No signal... taking a nap."* (rotazione calma e rilassata ogni 60s per evitare flicker durante i retry di riconnessione WebSocket ogni 2s; cambio quote istantaneo al click/tap o al ripristino connessione).
+          - `SPEAKING`: Nascosto con dissolvenza fluida durante l'output vocale TTS (evitando sovrapposizioni con i sottotitoli in basso).   
 
 ---
 
 #### FASE 7: Gestione Audio Avanzata, Riproduzione Musicale & Integrazioni Cloud (Post-Kiosk)
+16. [ ] **Notifica cliccabile**: cliccare sulla notifica nel kiosk che AXL è attivo riapre AXL
+
 16. [ ] **Notifica cliccabile**: cliccare sulla notifica nel kiosk che AXL è attivo riapre AXL
 
 16. [ ] **Routing Audio e Riproduzione Musicale Dinamica (Slave vs Galaxy A33):**
@@ -217,6 +249,17 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
 16. [ ] **Gestione A33**: volume, sveglie?, timer e relative ui se necessarie
 
 -------------------
+17. [x] **Musica su altoparlanti Wi-Fi (Sonos), Bluetooth & Spotify Connect (`spotify_controller.py`):**
+    * **Integrazione Spotify Connect (Spotify Web API) su Master Server:**
+      - Modulo dedicato `master_server/src/spotify_controller.py` con OAuth2 completo, credenziali private lette da `master_server/.env` (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI=http://127.0.0.1:8000/spotify/callback`) e `refresh_token` salvato in `master_server/data/spotify_token.json` (ignorato da `.gitignore`).
+      - Endpoint FastAPI integrati `/spotify/login`, `/spotify/callback` e `/spotify/status` per collegamento una tantum dal browser del PC Master, più comando admin da console `/spotify <status|devices|now|play|transfer|pause|resume|next|prev|vol>`.
+      - **Scoperta Locale Sonos su Wi-Fi (UPnP/SSDP puro Python senza dipendenze extra):** rileva automaticamente gli speaker Sonos presenti sulla LAN (`roomName`, coppie stereo e coordinatori di gruppo tramite `ZoneGroupTopology`), permettendo di associare correttamente comandi come *"...su Sonos"* anche quando su Spotify i dispositivi compaiono con il nome stanza (es. `"Salotto"` / `"Sala"`), con fallback UPnP locale per play/pausa/skip/volume.
+      - **Comandi Vocali & Fuzzy Matching Dispositivi:** `play_music(query, target)`, `media_control(action, target, volume, repeat_mode)`, `list_music_devices()` e `get_now_playing()` supportano avvio brani/artisti/album/playlist su speaker specifici (*"metti i Queen su Sonos"*, *"metti jazz in salotto"*), spostamento riproduzione (*"sposta la musica su Sonos"*), `loop`/`repeat` (`track` per brano singolo, `context` per playlist/album, `off`, `toggle`), `restart` dall'inizio e regolazione volume/next/prev/pause (anche predisposti per i futuri pulsanti UI).
+    * **Allineamento Intent Android Kiosk & Rilevamento Uscite Bluetooth:**
+      - Risolto il disallineamento tra `main.py` e `AudioStreamService.kt`: il servizio in background del Kiosk si identifica su `/ws/ui?client=kiosk_service` senza occupare slot `NODE-XX` del Visore e riceve correttamente tutti gli `INTENT` tramite `dispatch_kiosk_intent`.
+      - Aggiornato `IntentExecutor.kt` per supportare URI diretti (`spotify:track:...`, `spotify:playlist:...`) e `auto_play` locale sul Galaxy A33 / cassa Bluetooth collegata quando Spotify sul telefono va risvegliato.
+      - Esteso `KioskTelemetry.kt` per segnalare automaticamente al Master le uscite audio Bluetooth/cablaggio connesse al Galaxy A33 tramite `AudioManager.getDevices`.
+    * *(Prossimo step UI sul branch)*: Widget grafico del player musicale stile One UI 9 + A-X-L nel pannello `#music-player-panel` del Visore.
 17. [ ] **Musica**: altoparlanti wifi. usa spotify e si connette ad altoparlanti presenti sulla sua stessa rete wifi o disponibili col bluetooth (oppure gestisce la musica su altri dispositivi. semrpe grazie a spotify)
 
 ### Tramite Wi-Fi con **Spotify Connect (Spotify Web API)** — *Soluzione ideale*
@@ -262,6 +305,12 @@ Spotify integra nativamente il protocollo **Spotify Connect**, accessibile via s
       - **Registrazione Nuovi Amici:** Nelle modalità protette (`restrict` e `paranoid`), solo l'Owner può abilitare l'enrollment di un nuovo amico. Richieste da parte di sconosciuti vengono respinte con ringhio (`*growl*`).
     * **Integrazione con Tasto STOP:** Se premuto durante l'enrollment, il tasto rosso STOP interrompe all'istante l'acquisizione audio e ripristina la macchina a stati finiti su `IDLE`.
     * **Evoluzione Futura (Opzione C - Modal HUD Touchscreen):** Predisposta interfaccia visiva con barra di caricamento Take (0-100%) da integrare nel Visore una volta riorganizzato il layout responsive dei bottoni sul Kiosk.
+
+#### Setup & Installazione Intelligente (Pre-Deploy ThinkPad / Python 3.13)
+
+- [ ] **Script di Setup Automatico (`install_deps.py` / `setup.py`):** legge `.env` / file di configurazione, installa il core leggero (gestendo `openwakeword --no-deps` per compatibilità Python 3.13) e installa le dipendenze opzionali (`requirements-local-stt.txt` e in futuro `requirements-local-tts.txt` per `pocket-tts`/`torch`) **solo** se selezionate.
+- [ ] **File di Configurazione / Profili Portabili:** file di configurazione dedicato con le proprie scelte personali (es. profilo ThinkPad leggero vs profilo Vivobook potente) per spostare rapidamente il progetto tra sistemi diversi senza riconfigurare ogni volta.
+- [ ] *(Evoluzione futura successiva)* **Configuratore UI per il Master Server:** interfaccia grafica opzionale dedicata alle sole impostazioni del Master Server, lasciando libera scelta all'utente tra configurazione tramite UI o modifica manuale dei file da terminale/IDE.
 
 #### FASE 8: Deploy su ThinkPad Debian 12
 
@@ -354,3 +403,97 @@ Spotify integra nativamente il protocollo **Spotify Connect**, accessibile via s
     - **Camuffamento UI:** Sullo schermo del Visore NON compare alcuna scritta o indicatore di sentinella/sorveglianza; la UI mostra semplicemente lo stato di **MIC MUTO** (icona microfono disattivato), simulando che A-X-L sia solo a riposo/disattivato.
     - **Zero Feedback Sonoro:** Nessun beep, abbaio o suono di scatto; silenzio radio totale.
     - **Disattivazione Protetta in Due Passaggi:** Poiché a schermo non c'è traccia della modalità segreta, per disattivarla l'Owner deve prima toccare manualmente il bottone "MIC" per riattivare l'ascolto, e poi pronunciare il comando vocale di disattivazione (confermato dalla verifica biometrica vocale dell'Owner).
+- [ ] **Nota Futura — Upgrade TTS Locale Alta Qualità (se `master_server` migrerà su PC con GPU NVIDIA):**
+  - Sul vecchio ThinkPad (sola CPU Haswell i5) i modelli neurali grandi sarebbero troppo lenti (diversi secondi a frase); se in futuro il progetto avrà vita longeva su una macchina con GPU dedicata, si potranno sostituire Kokoro/Piper con modelli locali di qualità pari a Diego Neural (con supporto anche a *voice cloning* da pochi secondi di audio):
+    - **Chatterbox Multilingual** (Resemble AI) — VRAM minima consigliata: ~4–6 GB (FP16).
+    - **Fish Speech / OpenAudio** — VRAM minima consigliata: ~4–6 GB (FP16 / quantizzato).
+    - **Coqui XTTS-v2** — VRAM minima consigliata: ~4 GB (FP16, ~2–3 GB in streaming leggero).
+    - **F5-TTS** (con checkpoint/fine-tuning italiano) — VRAM minima consigliata: ~4–6 GB.
+
+
+
+
+
+
+    Riepilogo pronto da incollare su AntigravityPuoi copiare direttamente questo blocco per far progettare il refactor di tts_engine.py:   Markdown## Obiettivo refactor TTS (AXL - `tts_engine.py`)
+    Sostituire/affiancare il TTS locale attuale (Kokoro `im_nicola` + doppia voce ITA/ENG) con un motore **100% locale, 0% VRAM (solo CPU)** che mantenga **la stessa voce maschile** con intonazione naturale sia in Italiano che in Inglese.
+    
+    ### Vincoli hardware
+    - **Vivobook (master a casa):** 16 GB RAM DDR4, GPU RTX 3050 Ti da lasciare libera (0 MB VRAM per il TTS).
+    - **ThinkPad (sentinella/fallback):** Intel i5-4300U, 8 GB RAM DDR3.
+    - **Requisito privacy:** nessun dato inviato a servizi TTS cloud.
+    
+    ### Opzioni candidate da valutare / integrare come backend selezionabile
+    
+    #### Opzione A — Supertonic 3 (Supertone) [Consigliata per semplicità e RAM]
+    - **Architettura:** ~99M parametri, runtime **ONNX su CPU** (niente PyTorch pesante, ~400 MB su disco).
+    - **Multilingua:** **modello unico** per 31 lingue (inclusi Italiano e Inglese).
+    - **Voci:** 5 preset maschili (`M1`–`M5`), stessa identità vocale su ITA e ENG con cambio lingua nativo.
+    - **Audio:** 44.1 kHz, molto veloce su CPU, nessuna dipendenza da `espeak-ng`.
+    - **Pro:** un solo modello in RAM (ottimo anche per gli 8 GB del ThinkPad), zero configurazione di voice cloning.
+    - **Contro:** niente voice cloning, solo preset fissi.
+    
+    #### Opzione B — Pocket TTS v2.0+ (Kyutai) [Consigliata per timbro personalizzato]
+    - **Architettura:** ~100M parametri su CPU (`pip install pocket-tts`, richiede PyTorch CPU 2.5+).
+    - **Multilingua:** supporta 6 lingue (inclusi `italian` e `english`), ma carica **pesi separati per lingua** (~600 MB RAM per modello → ~1.2 GB se tenuti entrambi caldi in RAM; gestibile sul Vivobook, da caricare on-demand sul ThinkPad).
+    - **Voci:** preset integrati (es. `Giovanni` per ITA) + **voice cloning zero-shot** da file `.wav` locale, con possibilità di pre-calcolare e cachare il `voice_state` (`export-voice`) e riutilizzarlo su entrambi i modelli ITA e ENG.
+    - **Pro:** permette di ottenere esattamente il timbro maschile desiderato in locale.
+    - **Contro:** leggermente più pesante in RAM per via dei due modelli separati; un sample solo italiano usato sul modello inglese potrebbe introdurre un leggero accento.
+    
+    ### Richiesta architetturale
+    Progettare `tts_engine.py` con un'interfaccia astratta (`TTSBackend`) configurabile da `.env`, supportando:
+    1. Selezione del backend (`supertonic3` | `pocket_tts` | `kokoro`).
+    2. Cache su disco in `.wav` per le risposte statiche delle regex (latenza zero sul ThinkPad).
+    3. Passaggio del parametro `lang` (`it` / `en`) mantenendo coerente la stessa voce.
+    Un piccolo consiglio prima di scrivere codice: sia Supertonic 3 che Pocket TTS hanno demo web ufficiali gratuite — fai una prova di 30 secondi con una frase mista italiano/inglese su entrambi, così scegli a orecchio quale dei due ha l'intonazione che ti convince di più prima di farlo integrare ad Antigravity.
+
+
+
+
+Mettere i sample audio e i file `voice_state` nel `.gitignore` è esattamente la mossa giusta: nella repo pubblica non finisce nessun asset proprietario.
+
+Per quanto riguarda le istruzioni nel `README`, conviene fare una piccola distinzione per tenere la repo del tutto pulita:
+
+-   **Istruzioni generiche (via libera al 100%):** documentare come funziona il tuo sistema di voice cloning è perfettamente lecito ed è lo standard di quasi tutti i progetti open-source. Nel README puoi scrivere tranquillamente una guida del tipo: _"Per usare una voce personalizzata con Pocket TTS, registra o procurati un file `.wav` pulito di 10–15 secondi (di tua proprietà o con licenza libera), salvalo in `master_server/models/voices/` e imposta il percorso nel `.env`."_
+    
+-   **Istruzioni esplicite su Diego (meglio evitarle in pubblico):** evita di scrivere nel README pubblico _"genera un audio da Microsoft Diego con `edge-tts` per clonarlo"_ o di includere uno script che lo faccia in automatico. Anche se su un progetto personale il rischio pratico è quasi zero, pubblicare una guida esplicita per clonare una voce commerciale viola i loro termini di servizio e non ti serve davvero per far funzionare la repo.
+    
+
+**Per passare comodamente tra ThinkPad e Vivobook senza perdere il tuo setup:**
+
+1.  **Su GitHub (pubblico):** lasci il codice, il `.env.example` e come default una voce libera (`Supertonic 3` o il preset `Giovanni` di Pocket TTS, più eventuale fallback `edge-tts` attivabile a scelta).
+    
+2.  **In locale (ignorato da Git):** aggiungi al `.gitignore` una cartella dedicata (es. `master_server/models/custom_voices/`). Il tuo file `.wav` / `voice_state` di Diego te lo copi una volta sola tra ThinkPad e Vivobook (chiavetta, SCP/Tailscale o cartella privata su Drive) e lo punti dal tuo `.env` locale.
+    
+
+Così chi clona la repo pubblica ha tutto funzionante out-of-the-box e in regola, e tu quando fai `git pull` tra i due portatili hai comunque la tua configurazione pronta in due secondi.
+
+---
+
+### Upgrade Hardware Futuro — Audio Far-Field Kiosk (~30–60€)
+
+Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Google Nest (senza saldature):
+- [ ] **Speakerphone USB-C da conferenza** (es. *Anker PowerConf S3*, *Jabra Speak*, *Poly Sync* o simili con **array di 4–6 microfoni a 360°**, **chip DSP con beamforming**, **AGC far-field** e **cancellazione dell'eco hardware**).
+  - Android lo riconosce plug & play via USB-C a 16–48 kHz (evitare microfoni Bluetooth per l'ascolto continuo perché il profilo HFP/SCO scende a 8 kHz).
+  - Bonus: migliora drasticamente anche la qualità e il volume dello speaker di risposta di A-X-L.
+- [ ] **Mini Hub USB-C con Power Delivery (PD pass-through)** per collegare lo speakerphone al Galaxy A33 mantenendo il telefono sempre in carica 24/7.
+
+---
+
+### Selettore Manuale Brain Mode (`AUTO` / `SMART` / `FAST`)
+- [ ] **Web UI (`index.html` / `app.js`):** aggiungere selettore a 3 modalità (`AUTO`, `SMART`, `FAST`) nel menu ⚙️ (o nell'header) sincronizzato via WebSocket tra tutti i client.
+- [ ] **Console Admin (`console_manager.py`):** aggiungere comando `/model auto | smart | fast` (o nome modello specifico) collegato a `GeminiBrain.set_model()`.
+- [ ] **Backend (`main.py` / `brain_gemini.py`):** gestire il messaggio WebSocket `SET_BRAIN_MODE` e inviare lo stato corrente `brain_mode` all'apertura della UI.
+
+---
+
+### Modalità "Solo PC" (All-in-One su `localhost`)
+- [ ] **Avvio unificato PC (`test_mic_client.py` + `main.py`):** permettere di usare A-X-L interamente sullo stesso PC senza telefono Android Kiosk, catturando il microfono locale con `test_mic_client` e aprendo la Web UI su `localhost:8000` dal browser (gestendo eventuali conflitti audio/eco tra mic e casse dello stesso PC).
+
+---
+
+### STT Cloud Leggero con Groq (`whisper-large-v3-turbo`) & Lingua UI
+- [x] **Backend STT configurabile in `stt_engine.py` (`.env`: `AXL_STT_BACKEND=groq | local | gemini | auto`):**
+  - Usare **Groq API (`whisper-large-v3-turbo`)** di default sulle macchine con poca RAM/CPU (es. ThinkPad 8 GB), evitando di caricare `faster-whisper` in memoria (0 MB RAM, wake-word `openWakeWord` sempre locale).
+  - Prevedere una catena di **fallback** automatica (fallback immediato su Gemini multimodal già attivo se Groq fallisce o manca la chiave; eventuali ulteriori fallback da definire in seguito).
+- [ ] **Integrazione con il selettore Lingua UI (`IT` / `EN`):** collegare la lingua scelta nell'interfaccia come lingua di default del server (per guidare il `prompt` iniziale di Whisper/Groq e le risposte di fallback in caso di errore/ambiguità, pur lasciando il riconoscimento bilingue ITA/ENG).

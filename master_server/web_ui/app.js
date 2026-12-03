@@ -71,6 +71,7 @@
 
     // Master Server Mini Sparklines Elements (Sub-Header Sliders)
     const serverMiniTelem = document.getElementById("server-mini-telem");
+    const miniCpuLabel = document.getElementById("mini-cpu-label");
     const miniCpuFill = document.getElementById("mini-cpu-fill");
     const miniCpuTemp = document.getElementById("mini-cpu-temp");
     const miniGpuFill = document.getElementById("mini-gpu-fill");
@@ -78,6 +79,8 @@
 
     const stateLabel = document.getElementById("visor-state-label");
     const stateSub = document.getElementById("visor-sub-label");
+    const speechBubble = document.getElementById("axl-speech-bubble");
+    const bubbleText = document.getElementById("axl-bubble-text");
     const bioIdentity = document.getElementById("bio-identity");
     const bioScoreBar = document.getElementById("bio-score-bar");
     const bioScoreText = document.getElementById("bio-score-text");
@@ -103,8 +106,15 @@
     let currentState = "IDLE";
     let securityMode = "friendly";
     let isMuted = false;
+    let isServerConnected = false;
     let isTelemetryActive = false;
     let telemetryTarget = "slave";
+    let currentBubbleQuote = "";
+    let currentBubbleCategory = "";
+    let lastBubbleChangeTime = 0;
+    let bubbleRotateInterval = null;
+    const BUBBLE_IDLE_ROTATE_MS = 15000;    // 15 seconds during normal online idle
+    const BUBBLE_OFFLINE_ROTATE_MS = 30000; // 1 minute when master server is offline (calm rotation)
     let telemetrySimInterval = null;
     let lastRealTelemetryTime = 0;
     let serverMiniTelemInterval = null;
@@ -168,12 +178,14 @@
     function wakeScreen() {
         if (body.classList.contains("hud-subdued")) {
             body.classList.remove("hud-subdued");
+            updateSpeechBubble();
         }
     }
 
     function dimScreen() {
         if (currentState === "IDLE") {
             body.classList.add("hud-subdued");
+            updateSpeechBubble();
         }
     }
 
@@ -494,6 +506,7 @@
         }
 
         ws.onopen = () => {
+            wsDisconnectCount = 0;
             updateConnectionStatus("online");
             updateKioskUI();
             requestServerMiniTelemetry();
@@ -501,6 +514,7 @@
             if (isTelemetryActive) {
                 ws.send(JSON.stringify({ type: "REQUEST_TELEMETRY", target: telemetryTarget }));
             }
+            ws.send(JSON.stringify({ type: "MUSIC_COMMAND", action: "refresh" }));
         };
 
         ws.onmessage = (event) => {
@@ -513,6 +527,7 @@
         };
 
         ws.onclose = () => {
+            wsDisconnectCount += 1;
             stopServerMiniTelemLoop();
             updateConnectionStatus("offline");
             scheduleReconnect();
@@ -526,6 +541,11 @@
 
     function updateConnectionStatus(state) {
         if (!connStatus) return;
+        isServerConnected = (state === "online");
+        body.classList.toggle("server-offline", !isServerConnected);
+        if (muteBtn) muteBtn.classList.toggle("server-offline", !isServerConnected);
+        if (askBtn) askBtn.classList.toggle("server-offline", !isServerConnected);
+
         if (state === "online") {
             connStatus.className = "brand-conn-line conn-online";
             if (connStatusText) connStatusText.textContent = "WS: ONLINE";
@@ -543,7 +563,10 @@
             if (isTelemetryActive) {
                 renderOfflineTelemetry(telemetryTarget);
             }
+            handleMusicDisconnect();
         }
+
+        updateMuteUI(isMuted);
     }
 
     function scheduleReconnect() {
@@ -588,6 +611,9 @@
                 if (msg.telemetry_active !== undefined) {
                     setTelemetryMode(msg.telemetry_active, msg.telemetry_target || "slave", false);
                 }
+                if (!TEMP_FORCE_SHOW_MUSIC_PREVIEW && msg.music_player_visible !== undefined) {
+                    setMusicPlayerVisible(msg.music_player_visible, false);
+                }
                 requestServerMiniTelemetry();
                 resetInactivityTimer();
                 break;
@@ -605,6 +631,11 @@
                 } else if (msg.data) {
                     updateTelemetryData(msg.data, msg.target || "slave");
                 }
+                break;
+
+            case "MUSIC_PLAYER_MODE":
+                resetInactivityTimer();
+                setMusicPlayerVisible(msg.visible, false);
                 break;
 
             case "SERVER_TELEMETRY":
@@ -657,6 +688,22 @@
             case "MUTE_STATE":
                 resetInactivityTimer();
                 updateMuteUI(msg.muted);
+                break;
+
+            case "MUSIC_UPDATE":
+                // Background Spotify sync: do NOT reset inactivity timer unless track started playing freshly
+                if (msg.data) {
+                    updateMusicPlayerUI(msg.data);
+                }
+                break;
+
+            case "MUSIC_STATE":
+                resetInactivityTimer();
+                if (msg.action === "pause" || msg.action === "stop") {
+                    updateMusicPlayerUI({ playing: false });
+                } else if (msg.action === "loop" && msg.repeat_state) {
+                    updateMusicPlayerUI({ repeat_state: msg.repeat_state });
+                }
                 break;
 
             case "ANIMATION":
@@ -732,6 +779,10 @@
         if (miniCpuTemp) {
             miniCpuTemp.textContent = "N/A";
             miniCpuTemp.style.color = "var(--text-muted)";
+            miniCpuTemp.classList.remove("crit");
+        }
+        if (miniCpuLabel) {
+            miniCpuLabel.classList.remove("crit");
         }
         if (miniGpuFill) {
             miniGpuFill.style.width = "0%";
@@ -912,15 +963,30 @@
         }
         const resolvedTemp = (cpuTemp !== null && cpuTemp !== undefined) ? Math.round(cpuTemp) : null;
 
+        const usageIsCrit = cpuUsage >= 85;
+        const usageIsWarn = !usageIsCrit && (cpuUsage >= 70);
+        const tempIsCrit = (resolvedTemp !== null && resolvedTemp >= 80);
+        const cpuLabelIsCrit = usageIsCrit || tempIsCrit;
+
         if (miniCpuFill) {
             miniCpuFill.style.width = `${cpuUsage}%`;
-            const isCrit = (cpuUsage >= 85) || (resolvedTemp !== null && resolvedTemp >= 82);
-            const isWarn = !isCrit && (cpuUsage >= 70);
-            miniCpuFill.className = "mini-fill" + (isCrit ? " crit" : (isWarn ? " warn" : ""));
+            // Slider turns red ONLY if CPU usage is high
+            miniCpuFill.className = "mini-fill" + (usageIsCrit ? " crit" : (usageIsWarn ? " warn" : ""));
         }
         if (miniCpuTemp) {
             miniCpuTemp.textContent = resolvedTemp !== null ? `${resolvedTemp}°C` : "--°C";
-            miniCpuTemp.style.color = (resolvedTemp !== null && resolvedTemp >= 82) ? "var(--red-alert)" : "";
+            // Temperature number turns red ONLY if temperature is high
+            if (tempIsCrit) {
+                miniCpuTemp.classList.add("crit");
+                miniCpuTemp.style.color = "var(--red-alert)";
+            } else {
+                miniCpuTemp.classList.remove("crit");
+                miniCpuTemp.style.color = "";
+            }
+        }
+        if (miniCpuLabel) {
+            // CPU label turns red if EITHER usage is high OR temperature is high (or both)
+            miniCpuLabel.classList.toggle("crit", cpuLabelIsCrit);
         }
 
         // 2. GPU Load (Slider only, no numbers)
@@ -1485,20 +1551,32 @@
         if (!askBtn) return;
         askBtn.classList.remove("ask-friendly", "ask-restrict", "ask-paranoid", "ask-stop");
 
-        // When A-X-L is speaking, dynamically transform ASK button into an interactive red STOP button!
-        if (currentState === "SPEAKING") {
+        // When Master Server is disconnected, button turns gray/red and disabled
+        if (!isServerConnected) {
+            askBtn.disabled = true;
+            askBtn.classList.remove("listening", "ask-stop");
+            askBtn.classList.add("server-offline");
+            if (askBtnIcon) askBtnIcon.textContent = "💬";
+            if (askBtnLabel) askBtnLabel.textContent = "ASK: OFFLINE";
+            askBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
+            return;
+        }
+
+        askBtn.classList.remove("server-offline");
+
+        // When A-X-L is actively engaged (speaking, thinking/elaborating, or listening), transform into red STOP button!
+        if (currentState !== "IDLE") {
             askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted", "listening");
             askBtn.classList.add("ask-stop");
             if (askBtnIcon) askBtnIcon.textContent = "⏹️";
             if (askBtnLabel) askBtnLabel.textContent = "STOP";
-            askBtn.title = "Interrompi la risposta vocale di A-X-L";
+            askBtn.title = "Interrompi e ritorna in Standby";
             return;
         }
 
         askBtn.classList.add(`ask-${securityMode}`);
-        const listening = currentState === "LISTENING";
-        askBtn.classList.toggle("listening", listening);
+        askBtn.classList.remove("listening", "ask-stop");
 
         // When microphone is muted, ASK is strictly disabled and unclickable
         if (isMuted) {
@@ -1508,29 +1586,41 @@
             if (askBtnLabel) askBtnLabel.textContent = "MIC MUTO";
             askBtn.title = "Microfono disattivato: sblocca prima il pulsante MUTE per abilitare le richieste vocali.";
         } else {
-            askBtn.disabled = currentState !== "IDLE";
+            askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted");
-            if (askBtnIcon) askBtnIcon.textContent = listening ? "🎙️" : "💬";
-            if (askBtnLabel) askBtnLabel.textContent = listening ? "LISTENING..." : "ASK ME...";
-            askBtn.title = listening
-                ? "Ascolto in corso..."
-                : (securityMode === "friendly"
-                    ? "Fai una domanda senza dire la wake-word"
-                    : "Fai una domanda senza wake-word (verifica vocale ancora attiva)");
+            if (askBtnIcon) askBtnIcon.textContent = "💬";
+            if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
+            askBtn.title = (securityMode === "friendly"
+                ? "Fai una domanda senza dire la wake-word"
+                : "Fai una domanda senza wake-word (verifica vocale ancora attiva)");
         }
     }
+
+    let activeSimInterval = null;
 
     if (askBtn) {
         askBtn.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
 
-            // If clicked while A-X-L is speaking, immediately abort vocal delivery!
-            if (currentState === "SPEAKING") {
+            // 1. If clicked while active (SPEAKING, THINKING / ELABORANDO, or LISTENING), immediately abort and return to IDLE Standby!
+            if (currentState !== "IDLE") {
+                if (activeSimInterval) {
+                    clearInterval(activeSimInterval);
+                    activeSimInterval = null;
+                }
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({ type: "STOP_SPEECH" }));
                 }
-                setVisorState("IDLE");
+                setVisorState("IDLE", "STANDBY // PASSIVE SURVEILLANCE", "ACOUSTIC ARRAY: ACTIVE (16kHz PCM)");
+                targetMicLevel = 0.0;
+                currentMicLevel = 0.0;
+                return;
+            }
+
+            // 2. If disconnected, clicking attempts immediate WebSocket reconnect
+            if (!isServerConnected) {
+                connectWebSocket();
                 return;
             }
 
@@ -1541,18 +1631,23 @@
                 // UI Preview Simulation Fallback (when testing offline/standalone)
                 setVisorState("LISTENING");
                 let simTick = 0;
-                const simInterval = setInterval(() => {
+                activeSimInterval = setInterval(() => {
                     targetMicLevel = (simTick % 2 === 0) ? 0.8 : 0.2;
                     simTick++;
                     if (simTick > 7) {
-                        clearInterval(simInterval);
+                        clearInterval(activeSimInterval);
+                        activeSimInterval = null;
                         targetMicLevel = 0.0;
                         setVisorState("THINKING");
                         setTimeout(() => {
-                            setVisorState("SPEAKING");
-                            setTimeout(() => {
-                                setVisorState("IDLE");
-                            }, 2000);
+                            if (currentState === "THINKING") {
+                                setVisorState("SPEAKING");
+                                setTimeout(() => {
+                                    if (currentState === "SPEAKING") {
+                                        setVisorState("IDLE");
+                                    }
+                                }, 2000);
+                            }
                         }, 1800);
                     }
                 }, 350);
@@ -1702,6 +1797,17 @@
         updateAskButton();
         if (!muteBtn) return;
 
+        if (!isServerConnected) {
+            muteBtn.classList.add("server-offline");
+            muteBtn.classList.remove("muted");
+            if (muteBtnIcon) muteBtnIcon.textContent = isMuted ? "🔇" : "🎙️";
+            if (muteBtnLabel) muteBtnLabel.textContent = isMuted ? "MIC: MUTO" : "MIC: OFFLINE";
+            muteBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
+            updateSpeechBubble();
+            return;
+        }
+
+        muteBtn.classList.remove("server-offline");
         muteBtn.classList.toggle("muted", isMuted);
         if (isMuted) {
             if (muteBtnIcon) muteBtnIcon.textContent = "🔇";
@@ -1715,12 +1821,17 @@
             if (muteBtnLabel) muteBtnLabel.textContent = "MIC: ATTIVO";
             muteBtn.title = "Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)";
         }
+        updateSpeechBubble();
     }
 
     if (muteBtn) {
         muteBtn.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (!isServerConnected) {
+                connectWebSocket();
+                return;
+            }
             const newMuted = !isMuted;
             updateMuteUI(newMuted);
             if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1828,6 +1939,7 @@
             targetMicLevel = 0.0;
         }
         updateAskButton();
+        updateSpeechBubble();
     }
 
     // ==========================================================================
@@ -1871,6 +1983,198 @@
         visorVideo.load();
         visorVideo.play().catch(() => {});
     }
+
+    // ==========================================================================
+    // 10. CONTEXTUAL SPEECH BUBBLE CONTROLLER (COMIC STATUS BALLOON OVER AVATAR)
+    // ==========================================================================
+    const BUBBLE_QUOTES = {//All notes here are for when I'll create the actual animation
+        //NOTE: Taking a nap only with nap animation
+        IDLE: [
+            "Waiting for ya...",
+            "100% tactical good boy.",
+            "Scanning room for snacks... err, threats.",
+            "Say 'A-X-L' to wake me up!",
+            "Cyber-tail wagging at 60 FPS!",
+            "Ready when you are, boss.",
+            "All sensors nominal. Waiting...",
+            "Taking a nap, but you can wake me up every time!"
+        ],
+        MUTE: [
+            "I've headphones, can't hear you!",
+            "Sensors muted! La la la...",
+            "Microphone blocked! Safe mode on",
+            "Digital earplugs engaged :)",
+            "Can't hear ya! Tap MIC to unlock ;)"
+        ],
+        LISTENING: [
+            "Ears up! I'm all ears...",
+            "I'm listening, human!",
+            "Acoustic array locked on",
+            "Go ahead, speak up!",
+            "Recording your voice packet..."
+        ],
+        THINKING: [
+            "Consulting Gemini neural net...",
+            "Crunching bytes, hang on!",
+            "Processing... don't rush the doggo",
+            "Quantum gears turning...",
+            "Analyzing intent..."
+        ],
+        ALERT: [
+            "INTRUDER DETECTED! Grrr...",
+            "Stranger danger! Step back!",
+            "Targeting reticles locked!",
+            "Who let the stranger in?!",
+            "Security threat flagged!"
+        ],
+        //NOTE: vacation only with sunbath animation
+        OFFLINE: [
+            "LOST LINK // Server is offline...",
+            "No signal... going on vacation.",
+            "OFFLINE: OH NO! Master Server is gone!",
+            "Disconnected! Where's my Wi-Fi?",
+            "404: Master brain not found."
+        ],
+        
+        //When the screen has low lum
+        SUBDUED: [
+            "Screen Low, conserving AMOLED pixels...",
+        ],
+        MUSIC: [
+            "Vibing to the beat... ♪",
+            "Acoustics locked on target!",
+            "This track actually slaps.",
+            "Cyber-ears calibrated to the rhythm.",
+            "Audio stream crisp & synced!"
+        ],
+        MUSIC_PAUSED: [
+            "Music paused. Ears back on guard.",
+            "Hit play whenever you're ready!",
+            "Standing by on the beat..."
+        ]
+    };
+
+    function updateSpeechBubble(forcedText, forceNewQuote = false) {
+        if (!speechBubble || !bubbleText) return;
+
+        // 1. If speaking, hide the bubble (per ToDo: not for speaking)
+        if (currentState === "SPEAKING") {
+            speechBubble.classList.add("bubble-speaking");
+            currentBubbleCategory = "SPEAKING";
+            return;
+        }
+        speechBubble.classList.remove("bubble-speaking");
+
+        let category = "IDLE";
+        let themeClass = "bubble-idle";
+
+        // 2. Check offline state
+        if (!isServerConnected) {
+            category = "OFFLINE";
+            themeClass = "bubble-offline";
+        }
+        // 3. Check mute state
+        else if (isMuted) {
+            category = "MUTE";
+            themeClass = "bubble-mute";
+        }
+        // 4. Check alert / stranger state
+        else if (currentState === "ALERT") {
+            category = "ALERT";
+            themeClass = "bubble-alert";
+        }
+        // 5. Check listening state
+        else if (currentState === "LISTENING") {
+            category = "LISTENING";
+            themeClass = "bubble-listening";
+        }
+        // 6. Check thinking state
+        else if (currentState === "THINKING") {
+            category = "THINKING";
+            themeClass = "bubble-thinking";
+        }
+        // 7. Check subdued state
+        else if (body.classList.contains("hud-subdued")) {
+            category = "SUBDUED";
+            themeClass = "bubble-idle";
+        }
+        // 8. Check active Music Player widget (takes priority over IDLE even when telemetry is open)
+        else if (body.classList.contains("music-active")) {
+            category = currentMusicData && currentMusicData.playing ? "MUSIC" : "MUSIC_PAUSED";
+            themeClass = "bubble-idle";
+        }
+
+        // Apply theme classes
+        speechBubble.classList.remove(
+            "bubble-offline",
+            "bubble-mute",
+            "bubble-alert",
+            "bubble-listening",
+            "bubble-thinking",
+            "bubble-idle"
+        );
+        speechBubble.classList.add(themeClass);
+
+        // Decide if a new quote should be picked:
+        // - explicit forcedText passed
+        // - explicit forceNewQuote (click or periodic rotation timer)
+        // - state category changed (e.g. IDLE -> OFFLINE, OFFLINE -> IDLE, etc.)
+        // - first boot when currentBubbleQuote is empty
+        const categoryChanged = (category !== currentBubbleCategory);
+        const shouldChangeQuote = Boolean(forcedText || forceNewQuote || categoryChanged || !currentBubbleQuote);
+
+        currentBubbleCategory = category;
+
+        if (shouldChangeQuote) {
+            let textToDisplay = forcedText;
+            if (!textToDisplay) {
+                const quotes = BUBBLE_QUOTES[category] || BUBBLE_QUOTES.IDLE;
+                let nextIndex = Math.floor(Math.random() * quotes.length);
+                if (quotes.length > 1 && quotes[nextIndex] === currentBubbleQuote) {
+                    nextIndex = (nextIndex + 1) % quotes.length;
+                }
+                textToDisplay = quotes[nextIndex];
+            }
+
+            currentBubbleQuote = textToDisplay;
+            lastBubbleChangeTime = Date.now();
+            bubbleText.textContent = textToDisplay;
+
+            speechBubble.classList.remove("pop");
+            void speechBubble.offsetWidth; // trigger reflow for smooth pop
+            speechBubble.classList.add("pop");
+        }
+    }
+
+    if (speechBubble) {
+        speechBubble.addEventListener("click", (e) => {
+            e.stopPropagation();
+            updateSpeechBubble(null, true);
+        });
+    }
+
+    function startBubbleRotationLoop() {
+        if (bubbleRotateInterval) clearInterval(bubbleRotateInterval);
+        bubbleRotateInterval = setInterval(() => {
+            const now = Date.now();
+
+            // 1. Master Server Offline: rotate calmly once every minute (60s)
+            if (!isServerConnected) {
+                if (now - lastBubbleChangeTime >= BUBBLE_OFFLINE_ROTATE_MS) {
+                    updateSpeechBubble(null, true);
+                }
+                return;
+            }
+
+            // 2. Normal Online Idle: rotate every 15s (if not muted, not subdued, not speaking)
+            if (currentState === "IDLE" && !isMuted && !body.classList.contains("hud-subdued")) {
+                if (now - lastBubbleChangeTime >= BUBBLE_IDLE_ROTATE_MS) {
+                    updateSpeechBubble(null, true);
+                }
+            }
+        }, 1000);
+    }
+    const startBubbleIdleLoop = startBubbleRotationLoop;
 
     // ==========================================================================
     // 10. 60FPS PROCEDURAL VISOR HUD CANVAS RENDERER (Fallback/Overlay)
@@ -2034,7 +2338,569 @@
         requestAnimationFrame(stepAudioGlow);
     }
 
+    // ==========================================================================
+    // 12. ONE UI 9 x A-X-L SPOTIFY CONNECT MUSIC PLAYER ENGINE
+    // ==========================================================================
+    const musicPanel = document.getElementById("music-player-panel");
+    const musicReopenBadge = document.getElementById("music-reopen-badge");
+    const musicMiniLabel = document.getElementById("music-mini-label");
+    const musicCloseBtn = document.getElementById("music-close-btn");
+    const musicStatusPill = document.getElementById("music-status-pill");
+    const musicStatusText = document.getElementById("music-status-text");
+    const musicDevicePill = document.getElementById("music-device-pill");
+    const musicArtImg = document.getElementById("music-art-img");
+    const musicArtFallback = document.getElementById("music-art-fallback");
+    const musicTrackTitle = document.getElementById("music-track-title");
+    const musicTrackArtist = document.getElementById("music-track-artist");
+    const musicTrackAlbum = document.getElementById("music-track-album");
+    const musicSeekSlider = document.getElementById("music-seek-slider");
+    const musicTimeCur = document.getElementById("music-time-cur");
+    const musicTimeTot = document.getElementById("music-time-tot");
+    const musicBtnShuffle = document.getElementById("music-btn-shuffle");
+    const musicBtnPrev = document.getElementById("music-btn-prev");
+    const musicBtnPlay = document.getElementById("music-btn-play");
+    const musicIconPath = document.getElementById("music-icon-path");
+    const musicBtnNext = document.getElementById("music-btn-next");
+    const musicBtnLoop = document.getElementById("music-btn-loop");
+    const musicLoopBadge = document.getElementById("music-loop-badge");
+    const musicVolSlider = document.getElementById("music-vol-slider");
+    const musicVolPct = document.getElementById("music-vol-pct");
+    const musicVolIcon = document.getElementById("music-vol-icon");
+    const musicVolWave1 = document.getElementById("music-vol-wave-1");
+    const musicVolWave2 = document.getElementById("music-vol-wave-2");
+    const musicVolMuteX = document.getElementById("music-vol-mute-x");
+
+    // Set to true only for local UI preview when Spotify is unavailable
+    const TEMP_FORCE_SHOW_MUSIC_PREVIEW = false;
+
+    let currentMusicData = {
+        playing: false,
+        track: "",
+        track_uri: "",
+        artists: "",
+        album: "",
+        album_art: "",
+        device_name: "",
+        volume_percent: 50,
+        repeat_state: "off",
+        progress_ms: 0,
+        duration_ms: 0,
+        timestamp: Date.now(),
+    };
+    let wsDisconnectCount = 0;
+    let musicMinimized = false;
+    let musicPausePendingUntil = 0;
+    let musicOptPlayUntil = 0;
+    let musicOptPlayVal = null;
+    let musicOptVolUntil = 0;
+    let musicOptVolVal = null;
+    let musicOptShuffleUntil = 0;
+    let musicOptShuffleVal = null;
+    let musicOptRepeatUntil = 0;
+    let musicOptRepeatVal = null;
+    let musicOptSeekUntil = 0;
+    let musicLocalSyncAt = performance.now();
+    let isSeekingMusic = false;
+    let isAdjustingMusicVol = false;
+
+    function formatMusicMs(ms) {
+        const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+    }
+
+    function updateMusicVolumeIcon(vol, supported = true) {
+        if (!musicVolIcon) return;
+        const v = Math.max(0, Math.min(100, Number(vol) || 0));
+        const isMutedOrOff = !supported || v <= 0;
+        if (musicVolMuteX) musicVolMuteX.toggleAttribute("hidden", !isMutedOrOff);
+        if (musicVolWave1) musicVolWave1.toggleAttribute("hidden", isMutedOrOff || v < 35);
+        if (musicVolWave2) musicVolWave2.toggleAttribute("hidden", isMutedOrOff || v < 70);
+        if (isMutedOrOff) {
+            musicVolIcon.style.color = supported ? "rgba(255, 90, 120, 0.88)" : "rgba(200, 224, 240, 0.45)";
+        } else if (v >= 70) {
+            musicVolIcon.style.color = "#00f0ff";
+        } else {
+            musicVolIcon.style.color = "rgba(220, 240, 255, 0.88)";
+        }
+    }
+
+    function setMusicMarqueeText(el, text) {
+        if (!el) return;
+        const value = text || "";
+        const curWidth = el.clientWidth;
+        if (el.dataset.marqueeText === value && el.dataset.marqueeWidth === String(curWidth) && curWidth > 0) {
+            return;
+        }
+        el.dataset.marqueeText = value;
+        el.dataset.marqueeWidth = String(curWidth);
+
+        let span = el.querySelector(".music-marquee-text");
+        if (!span) {
+            el.textContent = "";
+            span = document.createElement("span");
+            span.className = "music-marquee-text";
+            el.appendChild(span);
+        }
+        if (span.textContent !== value) {
+            span.textContent = value;
+        }
+        el.classList.remove("is-scrolling");
+        el.style.removeProperty("--marquee-dist");
+        el.style.removeProperty("--marquee-dur");
+        requestAnimationFrame(() => {
+            if (!el.isConnected) return;
+            el.dataset.marqueeWidth = String(el.clientWidth);
+            const overflow = span.scrollWidth - el.clientWidth;
+            if (overflow > 2) {
+                const dur = Math.max(9.5, Math.min(24, overflow / 14 + 5.5));
+                el.style.setProperty("--marquee-dist", `-${overflow}px`);
+                el.style.setProperty("--marquee-dur", `${dur.toFixed(1)}s`);
+                el.classList.add("is-scrolling");
+            }
+        });
+    }
+
+    function sendMusicCommand(payload) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify(Object.assign({ type: "MUSIC_COMMAND" }, payload)));
+    }
+
+    function renderMusicProgress(progressMs, durationMs) {
+        const dur = Math.max(0, Number(durationMs) || 0);
+        const cur = Math.max(0, Math.min(dur || 1, Number(progressMs) || 0));
+        const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+
+        if (musicSeekSlider && !isSeekingMusic) {
+            musicSeekSlider.max = dur > 0 ? String(dur) : "1000";
+            musicSeekSlider.value = dur > 0 ? String(cur) : "0";
+            musicSeekSlider.style.setProperty("--slider-pct", `${pct.toFixed(2)}%`);
+        }
+        if (musicTimeCur && !isSeekingMusic) musicTimeCur.textContent = formatMusicMs(cur);
+        if (musicTimeTot) musicTimeTot.textContent = formatMusicMs(dur);
+    }
+
+    function getEstimatedMusicProgressMs() {
+        const dur = Math.max(0, Number(currentMusicData.duration_ms) || 0);
+        const base = Math.max(0, Number(currentMusicData.progress_ms) || 0);
+        if (!currentMusicData.playing) return dur > 0 ? Math.min(dur, base) : base;
+        const delta = Math.min(4000, Math.max(0, performance.now() - musicLocalSyncAt));
+        const est = base + delta;
+        return dur > 0 ? Math.min(dur, est) : est;
+    }
+
+    function updateMusicPlayerUI(patch) {
+        if (!musicPanel || !patch) return;
+        const wasTrack = Boolean(currentMusicData.track);
+        const prevPlaying = Boolean(currentMusicData.playing);
+        const isOptimistic = Boolean(patch._optimistic);
+        const effectivePatch = Object.assign({}, patch);
+        delete effectivePatch._optimistic;
+
+        const nowMs = Date.now();
+        if (effectivePatch.playing === false) {
+            musicPausePendingUntil = 0;
+        } else if (nowMs < musicPausePendingUntil && effectivePatch.playing === true) {
+            // Ignore in-flight playing=true poll briefly after user clicked X to pause & close
+            effectivePatch.playing = false;
+        }
+
+        if (!isOptimistic) {
+            // Prevent in-flight polls from bouncing back UI state right after a click
+            if (typeof effectivePatch.playing === "boolean" && nowMs < musicOptPlayUntil) {
+                if (effectivePatch.playing === musicOptPlayVal) {
+                    musicOptPlayUntil = 0;
+                } else {
+                    effectivePatch.playing = musicOptPlayVal;
+                }
+            }
+            if (typeof effectivePatch.volume_percent === "number" && nowMs < musicOptVolUntil) {
+                if (Math.abs(effectivePatch.volume_percent - musicOptVolVal) <= 1) {
+                    musicOptVolUntil = 0;
+                } else {
+                    effectivePatch.volume_percent = musicOptVolVal;
+                }
+            }
+            if (typeof effectivePatch.shuffle_state === "boolean" && nowMs < musicOptShuffleUntil) {
+                if (effectivePatch.shuffle_state === musicOptShuffleVal) {
+                    musicOptShuffleUntil = 0;
+                } else {
+                    effectivePatch.shuffle_state = musicOptShuffleVal;
+                }
+            }
+            if (typeof effectivePatch.repeat_state === "string" && nowMs < musicOptRepeatUntil) {
+                if (effectivePatch.repeat_state.toLowerCase() === musicOptRepeatVal) {
+                    musicOptRepeatUntil = 0;
+                } else {
+                    effectivePatch.repeat_state = musicOptRepeatVal;
+                }
+            }
+            if (typeof effectivePatch.progress_ms === "number" && nowMs < musicOptSeekUntil) {
+                delete effectivePatch.progress_ms;
+            }
+        }
+
+        // Freeze estimated playback position when transitioning into pause if no exact progress was provided
+        if (prevPlaying && effectivePatch.playing === false && typeof effectivePatch.progress_ms !== "number") {
+            effectivePatch.progress_ms = getEstimatedMusicProgressMs();
+        }
+
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW && !effectivePatch.track) {
+            effectivePatch.track = currentMusicData.track || "Preview Track // A-X-L";
+            effectivePatch.artists = currentMusicData.artists || "Spotify Connect (Preview)";
+            effectivePatch.device_name = currentMusicData.device_name || "A-X-L Speaker";
+            if (!effectivePatch.duration_ms) {
+                effectivePatch.duration_ms = currentMusicData.duration_ms || 210000;
+                effectivePatch.progress_ms = currentMusicData.progress_ms || 95000;
+            }
+            if (typeof effectivePatch.volume_percent !== "number") {
+                effectivePatch.volume_percent = currentMusicData.volume_percent ?? 55;
+            }
+            effectivePatch.supports_volume = true;
+        }
+
+        const hasProgressUpdate = typeof effectivePatch.progress_ms === "number";
+        currentMusicData = Object.assign({}, currentMusicData, effectivePatch);
+        if (hasProgressUpdate || prevPlaying !== Boolean(currentMusicData.playing)) {
+            // Anchor interpolation strictly to local monotonic clock on progress sync or play/pause flip
+            musicLocalSyncAt = performance.now();
+        }
+
+        const hasTrack = TEMP_FORCE_SHOW_MUSIC_PREVIEW || Boolean(currentMusicData.track);
+        // On initial page load / reconnect, keep player minimized if Spotify is paused; auto-open only while playing
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW) {
+            if (!wasTrack && !musicMinimized) musicMinimized = false;
+        } else if (currentMusicData.playing) {
+            musicMinimized = false;
+        } else if (!hasTrack) {
+            musicMinimized = false;
+        } else if (!wasTrack) {
+            musicMinimized = true;
+        }
+
+        const wasMusicActive = body.classList.contains("music-active");
+        const showCard = hasTrack && !musicMinimized;
+        musicPanel.hidden = !showCard;
+        body.classList.toggle("music-active", showCard);
+
+        if (musicReopenBadge) {
+            musicReopenBadge.hidden = !(hasTrack && musicMinimized);
+            if (musicMiniLabel) {
+                musicMiniLabel.textContent = currentMusicData.playing ? "PLAYING" : "";
+            }
+        }
+
+        if (!hasTrack) {
+            if (wasMusicActive) updateSpeechBubble();
+            return;
+        }
+
+        const isPlaying = Boolean(currentMusicData.playing);
+        if (wasMusicActive !== showCard || prevPlaying !== isPlaying) {
+            updateSpeechBubble();
+        }
+        if (musicStatusPill) {
+            musicStatusPill.classList.remove("offline");
+            musicStatusPill.classList.toggle("paused", !isPlaying);
+        }
+        if (musicStatusText) {
+            musicStatusText.textContent = isPlaying ? "LIVE" : "PAUSED";
+        }
+        if (musicDevicePill) {
+            musicDevicePill.textContent = currentMusicData.device_name ? `🔊 ${currentMusicData.device_name}` : "🔊 Spotify";
+        }
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+        if (musicTrackAlbum) musicTrackAlbum.textContent = currentMusicData.album || "";
+
+        if (musicArtImg && musicArtFallback) {
+            if (currentMusicData.album_art) {
+                if (musicArtImg.getAttribute("src") !== currentMusicData.album_art) {
+                    musicArtImg.src = currentMusicData.album_art;
+                }
+                musicArtImg.hidden = false;
+                musicArtFallback.hidden = true;
+            } else {
+                musicArtImg.hidden = true;
+                musicArtFallback.hidden = false;
+            }
+        }
+
+        if (musicIconPath) {
+            // Pause two vertical bars (||) while playing; Play triangle (>) while paused
+            musicIconPath.setAttribute(
+                "d",
+                isPlaying
+                    ? "M6 5h4v14H6zm8 0h4v14h-4z"
+                    : "M8 5v14l11-7z"
+            );
+        }
+
+        if (musicBtnShuffle) {
+            musicBtnShuffle.classList.toggle("active", Boolean(currentMusicData.shuffle_state));
+        }
+
+        const rep = (currentMusicData.repeat_state || "off").toLowerCase();
+        if (musicBtnLoop) {
+            musicBtnLoop.classList.toggle("active", rep === "context" || rep === "track");
+        }
+        if (musicLoopBadge) {
+            musicLoopBadge.hidden = rep !== "track";
+        }
+
+        const volSupported = TEMP_FORCE_SHOW_MUSIC_PREVIEW || (currentMusicData.supports_volume !== false);
+        const volRow = musicVolSlider ? musicVolSlider.closest(".music-volume-row") : null;
+        if (volRow) {
+            volRow.hidden = !volSupported;
+            volRow.classList.toggle("vol-disabled", !volSupported);
+            volRow.title = volSupported
+                ? "Volume dispositivo"
+                : "Volume remoto bloccato da questo dispositivo (es. smartphone/cuffie)";
+        }
+        if (musicVolSlider) {
+            musicVolSlider.disabled = !volSupported;
+            if (!volSupported) {
+                musicVolSlider.value = "0";
+                musicVolSlider.style.setProperty("--slider-pct", "0%");
+                if (musicVolPct) musicVolPct.textContent = "N/A";
+                updateMusicVolumeIcon(0, false);
+            } else if (typeof currentMusicData.volume_percent === "number" && !isAdjustingMusicVol) {
+                const v = Math.max(0, Math.min(100, currentMusicData.volume_percent));
+                musicVolSlider.value = String(v);
+                musicVolSlider.style.setProperty("--slider-pct", `${v}%`);
+                if (musicVolPct) musicVolPct.textContent = `${v}%`;
+                updateMusicVolumeIcon(v, true);
+            }
+        }
+
+        renderMusicProgress(currentMusicData.progress_ms, currentMusicData.duration_ms);
+    }
+
+    function renderMusicOfflineUI() {
+        if (!musicPanel || !currentMusicData.track) return;
+        currentMusicData.playing = false;
+        if (musicStatusPill) {
+            musicStatusPill.classList.remove("paused");
+            musicStatusPill.classList.add("offline");
+        }
+        if (musicStatusText) musicStatusText.textContent = "OFFLINE";
+        if (musicDevicePill) musicDevicePill.textContent = "🔌 Disconnesso";
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, "N/A — Disconnesso");
+        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, "Master offline • Riconnessione...");
+        if (musicTrackAlbum) musicTrackAlbum.textContent = "N/A";
+        if (musicArtImg) musicArtImg.hidden = true;
+        if (musicArtFallback) musicArtFallback.hidden = false;
+        if (musicIconPath) musicIconPath.setAttribute("d", "M8 5v14l11-7z");
+        if (musicSeekSlider) {
+            musicSeekSlider.value = "0";
+            musicSeekSlider.style.setProperty("--slider-pct", "0%");
+        }
+        if (musicTimeCur) musicTimeCur.textContent = "--:--";
+        if (musicTimeTot) musicTimeTot.textContent = "--:--";
+        if (musicVolSlider) {
+            musicVolSlider.value = "0";
+            musicVolSlider.style.setProperty("--slider-pct", "0%");
+        }
+        if (musicVolPct) musicVolPct.textContent = "N/A";
+        updateMusicVolumeIcon(0, false);
+        updateSpeechBubble();
+    }
+
+    function clearMusicPlayerUI() {
+        musicMinimized = false;
+        updateMusicPlayerUI({
+            playing: false,
+            track: "",
+            track_uri: "",
+            artists: "",
+            album: "",
+            album_art: "",
+            device_name: "",
+            progress_ms: 0,
+            duration_ms: 0,
+        });
+    }
+
+    function handleMusicDisconnect() {
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW) return;
+        if (!currentMusicData.track) return;
+        if (wsDisconnectCount >= 3) {
+            // After 2 failed reconnect polling attempts, hide the stale player cleanly
+            clearMusicPlayerUI();
+        } else {
+            renderMusicOfflineUI();
+        }
+    }
+
+    function setMusicPlayerVisible(visible, notifyServer = true) {
+        musicMinimized = !visible;
+        const hasTrack = TEMP_FORCE_SHOW_MUSIC_PREVIEW || Boolean(currentMusicData.track);
+        const showCard = hasTrack && !musicMinimized;
+        if (musicPanel) musicPanel.hidden = !showCard;
+        body.classList.toggle("music-active", showCard);
+        if (musicReopenBadge) {
+            musicReopenBadge.hidden = !(hasTrack && musicMinimized);
+            if (musicMiniLabel) {
+                musicMiniLabel.textContent = currentMusicData.playing ? "PLAYING" : "";
+            }
+        }
+        updateSpeechBubble();
+
+        if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+                type: "TOGGLE_MUSIC_PLAYER",
+                visible: !musicMinimized,
+                pause: musicMinimized
+            }));
+        }
+    }
+
+    function initMusicPlayerControls() {
+        if (musicCloseBtn) {
+            musicCloseBtn.addEventListener("click", () => {
+                // Closing via X pauses playback, hides card, and syncs across kiosk & web browser
+                musicPausePendingUntil = Date.now() + 4500;
+                currentMusicData.playing = false;
+                setMusicPlayerVisible(false, true);
+            });
+        }
+        if (musicReopenBadge) {
+            musicReopenBadge.addEventListener("click", () => {
+                musicPausePendingUntil = 0;
+                setMusicPlayerVisible(true, true);
+                sendMusicCommand({ action: "refresh" });
+            });
+        }
+        if (musicBtnPlay) {
+            musicBtnPlay.addEventListener("click", () => {
+                musicPausePendingUntil = 0;
+                const nextPlaying = !Boolean(currentMusicData.playing);
+                const optPatch = { playing: nextPlaying, _optimistic: true };
+                if (!nextPlaying) {
+                    optPatch.progress_ms = getEstimatedMusicProgressMs();
+                }
+                musicOptPlayVal = nextPlaying;
+                musicOptPlayUntil = Date.now() + 1800;
+                musicOptSeekUntil = Date.now() + 1800;
+                updateMusicPlayerUI(optPatch);
+                sendMusicCommand({ action: nextPlaying ? "play" : "pause" });
+            });
+        }
+        if (musicBtnNext) {
+            musicBtnNext.addEventListener("click", () => {
+                musicPausePendingUntil = 0;
+                musicOptSeekUntil = Date.now() + 1800;
+                currentMusicData.progress_ms = 0;
+                musicLocalSyncAt = performance.now();
+                renderMusicProgress(0, currentMusicData.duration_ms);
+                sendMusicCommand({ action: "next" });
+            });
+        }
+        if (musicBtnPrev) {
+            musicBtnPrev.addEventListener("click", () => {
+                // Mirror Spotify app behavior: if > 3.5s into track, restart from 0:00; otherwise go to previous track
+                const now = performance.now();
+                const delta = currentMusicData.playing ? Math.max(0, now - musicLocalSyncAt) : 0;
+                const estProgress = (Number(currentMusicData.progress_ms) || 0) + delta;
+                musicOptSeekUntil = Date.now() + 1800;
+                currentMusicData.progress_ms = 0;
+                musicLocalSyncAt = now;
+                renderMusicProgress(0, currentMusicData.duration_ms);
+                if (estProgress > 3500) {
+                    sendMusicCommand({ action: "restart" });
+                } else {
+                    sendMusicCommand({ action: "previous" });
+                }
+            });
+        }
+        if (musicBtnShuffle) {
+            musicBtnShuffle.addEventListener("click", () => {
+                const nextShuffle = !Boolean(currentMusicData.shuffle_state);
+                musicOptShuffleVal = nextShuffle;
+                musicOptShuffleUntil = Date.now() + 1800;
+                updateMusicPlayerUI({ shuffle_state: nextShuffle, _optimistic: true });
+                sendMusicCommand({ action: "shuffle" });
+            });
+        }
+        if (musicBtnLoop) {
+            musicBtnLoop.addEventListener("click", () => {
+                const curRep = (currentMusicData.repeat_state || "off").toLowerCase();
+                const nextRep = curRep === "off" ? "context" : (curRep === "context" ? "track" : "off");
+                musicOptRepeatVal = nextRep;
+                musicOptRepeatUntil = Date.now() + 1800;
+                updateMusicPlayerUI({ repeat_state: nextRep, _optimistic: true });
+                sendMusicCommand({ action: "loop", repeat_mode: "toggle" });
+            });
+        }
+        if (musicSeekSlider) {
+            musicSeekSlider.addEventListener("input", () => {
+                isSeekingMusic = true;
+                const val = Number(musicSeekSlider.value) || 0;
+                const dur = Number(musicSeekSlider.max) || 1;
+                musicSeekSlider.style.setProperty("--slider-pct", `${Math.min(100, (val / dur) * 100).toFixed(2)}%`);
+                if (musicTimeCur) musicTimeCur.textContent = formatMusicMs(val);
+            });
+            musicSeekSlider.addEventListener("change", () => {
+                const targetMs = Math.max(0, Math.floor(Number(musicSeekSlider.value) || 0));
+                isSeekingMusic = false;
+                musicOptSeekUntil = Date.now() + 1800;
+                currentMusicData.progress_ms = targetMs;
+                musicLocalSyncAt = performance.now();
+                sendMusicCommand({ action: "seek", position_ms: targetMs });
+            });
+        }
+        if (musicVolSlider) {
+            musicVolSlider.addEventListener("input", () => {
+                if (musicVolSlider.disabled) return;
+                isAdjustingMusicVol = true;
+                const v = Math.max(0, Math.min(100, Number(musicVolSlider.value) || 0));
+                musicVolSlider.style.setProperty("--slider-pct", `${v}%`);
+                if (musicVolPct) musicVolPct.textContent = `${v}%`;
+                updateMusicVolumeIcon(v, true);
+            });
+            musicVolSlider.addEventListener("change", () => {
+                if (musicVolSlider.disabled) return;
+                const v = Math.max(0, Math.min(100, Math.floor(Number(musicVolSlider.value) || 0)));
+                isAdjustingMusicVol = false;
+                musicOptVolVal = v;
+                musicOptVolUntil = Date.now() + 1800;
+                currentMusicData.volume_percent = v;
+                updateMusicVolumeIcon(v, true);
+                sendMusicCommand({ action: "set_volume", volume: v });
+            });
+        }
+
+        if (TEMP_FORCE_SHOW_MUSIC_PREVIEW && !currentMusicData.track) {
+            updateMusicPlayerUI({
+                playing: false,
+                track: "Preview Track // A-X-L Cybernetic Anthem",
+                artists: "Spotify Connect (Preview)",
+                device_name: "A-X-L Speaker",
+                volume_percent: 55,
+                progress_ms: 95000,
+                duration_ms: 210000,
+                supports_volume: true,
+            });
+        }
+
+        window.addEventListener("resize", () => {
+            if (!body.classList.contains("music-active")) return;
+            setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+            setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+        });
+
+        // Smooth local progress bar interpolation between server polls using monotonic clock
+        setInterval(() => {
+            if (!currentMusicData.playing || !currentMusicData.track || isSeekingMusic) return;
+            const dur = Number(currentMusicData.duration_ms) || 0;
+            if (dur <= 0) return;
+            renderMusicProgress(getEstimatedMusicProgressMs(), dur);
+        }, 250);
+    }
+
     // Start everything
+    initMusicPlayerControls();
     connectWebSocket();
     initVideoAvatar();
     renderVisor();
@@ -2043,5 +2909,7 @@
     updateAskButton();
     syncModePopupUI();
     updateMiniTelemVisibility();
+    updateSpeechBubble();
+    startBubbleRotationLoop();
 
 })();

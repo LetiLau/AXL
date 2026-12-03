@@ -10,13 +10,14 @@ import logging
 import os
 import random
 import re
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import psutil
 import requests
 from telemetry_utils import collect_system_telemetry
 from task_manager import task_manager
 from tts_engine import detect_language
+from spotify_controller import spotify_controller
 
 logger = logging.getLogger("AXL-Commands")
 
@@ -201,41 +202,607 @@ def get_system_status() -> str:
     return f"A-X-L Status: Operational. Host timestamp: {now_str}. Master server active."
 
 
-def media_control(action: str, target: str = "local") -> str:
+def media_control(
+    action: str,
+    target: str = "",
+    volume: Optional[int] = None,
+    repeat_mode: str = "",
+) -> str:
     """
-    Controls media playback or system audio volume.
-    
+    Controls music/media playback or speaker volume across Spotify Connect, Sonos Wi-Fi speakers, or Android Kiosk.
+
     Args:
-        action: Requested action: 'play', 'pause', 'stop', 'next', 'previous', 'volume_up', 'volume_down', 'mute'.
-        target: Target playback device ('local', 'fedora', 'android').
+        action: Requested action: 'play', 'resume', 'pause', 'stop', 'next', 'previous', 'restart', 'loop', 'repeat', 'loop_track', 'loop_context', 'loop_off', 'volume_up', 'volume_down', 'set_volume', 'mute', 'transfer'.
+        target: Target playback device or speaker room name (e.g. 'sonos', 'salotto', 'sala', 'kiosk', 'pc', or empty for active device).
+        volume: Optional volume percentage (0-100) when action is 'set_volume'.
+        repeat_mode: Optional repeat/loop mode when action is 'loop' or 'repeat': 'track' (loop current song), 'context' (loop playlist/album), 'off' (disable loop), or 'toggle' (cycle like Spotify's repeat button).
     """
-    logger.info(f"[COMMAND: media_control] Action: '{action}' | Target: '{target}'")
+    logger.info(
+        f"[COMMAND: media_control] Action: '{action}' | Target: '{target}' | Volume: {volume} | Repeat: '{repeat_mode}'"
+    )
+    act = str(action or "").lower().strip()
+    clean_target = str(target or "").strip()
+    clean_repeat = str(repeat_mode or "").strip()
+
+    if act == "transfer" and clean_target:
+        if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+            try:
+                res = spotify_controller.transfer_playback(clean_target, play=True)
+                notify_telemetry({
+                    "type": "MUSIC_STATE",
+                    "action": "transfer",
+                    "ok": res.get("ok", False),
+                    "device_name": res.get("device_name", clean_target),
+                })
+                return res["message"]
+            except Exception as exc:
+                logger.warning(f"[media_control] Spotify transfer failed: {exc}")
+
+    norm_target_lower = clean_target.lower()
+    explicit_kiosk_target = any(
+        k in norm_target_lower for k in ("kiosk", "a33", "tablet", "local", "locale", "qui", "schermo")
+    )
+    is_local_kiosk_target = (not norm_target_lower) or explicit_kiosk_target
+
+    spotify_res: Optional[Dict[str, Any]] = None
+    if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+        try:
+            spotify_res = spotify_controller.control_playback(
+                action=act,
+                target=clean_target or None,
+                volume=volume,
+                repeat_mode=clean_repeat or None,
+            )
+            if spotify_res.get("ok"):
+                event_payload: Dict[str, Any] = {
+                    "type": "MUSIC_STATE",
+                    "action": act,
+                    "ok": True,
+                    "device_name": spotify_res.get("device_name", clean_target),
+                }
+                if "repeat_state" in spotify_res:
+                    event_payload["repeat_state"] = spotify_res["repeat_state"]
+                notify_telemetry(event_payload)
+                return spotify_res["message"]
+        except Exception as exc:
+            logger.warning(f"[media_control] Spotify Connect control error: {exc}")
+
+    # Fallback: try direct local Sonos UPnP control if target mentions Sonos/room
+    sonos_list = spotify_controller.discover_sonos_speakers()
+    norm_t = spotify_controller._normalize_target_text(clean_target)
+    if sonos_list and (not norm_t or "sonos" in norm_t or any(norm_t in (s.get("room_name", "").lower()) for s in sonos_list)):
+        norm_rep = spotify_controller._normalize_repeat_mode(clean_repeat) if clean_repeat else None
+        if spotify_controller._try_sonos_upnp_fallback(norm_t, sonos_list, act, volume=volume, repeat_mode=norm_rep):
+            return f"Comando '{act}' eseguito direttamente su Sonos via rete locale."
+
+    # Never fall back to local Kiosk Android intent when the user targeted a remote device,
+    # or when an active Spotify Connect device (e.g. S25) explicitly rejected remote volume control.
+    if (not is_local_kiosk_target) or (
+        spotify_res and spotify_res.get("volume_unsupported") and not explicit_kiosk_target
+    ):
+        if spotify_res and spotify_res.get("message"):
+            return spotify_res["message"]
+        return f"Unable to execute '{act}' on '{clean_target}'."
+
+    # Fallback: dispatch Android Kiosk media/volume intent (local Kiosk only)
+    if act == "set_volume" and volume is not None:
+        notify_telemetry({
+            "type": "INTENT",
+            "action": "set_volume",
+            "volume": int(volume),
+        })
+        return f"Kiosk volume set to {int(volume)}%."
+
     notify_telemetry({
         "type": "INTENT",
         "action": "media_control",
-        "command": action,
-        "target": target,
+        "command": act,
+        "target": clean_target or "local",
     })
-    return f"Media command '{action}' dispatched to target '{target}'."
+    return f"Media command '{act}' sent to '{clean_target or 'local'}'."
 
 
-def play_music(query: str, target: str = "kiosk") -> str:
+def play_music(query: str = "", target: str = "", kind: str = "", volume: Optional[int] = None) -> str:
     """
-    Searches and plays music, artists, albums, or playlists on Spotify.
-    Invoke this tool whenever the user asks to play music, a song, an artist, or a playlist.
-    
+    Searches and plays music, artists, albums, or playlists on Spotify across Wi-Fi speakers (e.g. Sonos),
+    Bluetooth speakers, PC, or Android Kiosk. Also transfers active playback if query is empty and target is given.
+
     Args:
-        query: Song name, artist, album, genre, or playlist (e.g. 'Queen Bohemian Rhapsody', 'Lazza 100 Messaggi', 'musica rilassante').
-        target: Target playback device ('kiosk' for Galaxy A33 smartphone, 'slave' for remote PC). Default is 'kiosk'.
+        query: Song name, artist, album, genre, or playlist (e.g. 'Queen Bohemian Rhapsody', 'Lazza', 'playlist jazz'). Leave empty when just transferring current music to another speaker.
+        target: Target speaker or device name spoken by the user (e.g. 'sonos', 'salotto', 'sala', 'kiosk', 'telefono', 'pc', 'bluetooth'). Leave empty for active/default device.
+        kind: Optional content type hint: 'track', 'artist', 'album', 'playlist', or empty for auto-detection.
+        volume: Optional initial volume percentage (0-100) to apply before starting playback.
     """
-    logger.info(f"[COMMAND: play_music] Query: '{query}' | Target: '{target}'")
-    notify_telemetry({
-        "type": "INTENT",
-        "action": "open_spotify",
-        "query": query,
-        "target": target,
-    })
-    return f"Ho avviato la ricerca musicale di '{query}' su Spotify per {target}."
+    clean_query = str(query or "").strip()
+    clean_target = str(target or "").strip()
+    clean_kind = str(kind or "").strip() or None
+    logger.info(
+        f"[COMMAND: play_music] Query: '{clean_query}' | Target: '{clean_target}' | Kind: '{clean_kind}' | Volume: {volume}"
+    )
+
+    # Check if Spotify Web API is configured and linked
+    if not spotify_controller.is_configured():
+        if clean_target.lower() in ("", "kiosk", "android", "telefono", "cellulare", "a33"):
+            notify_telemetry({
+                "type": "INTENT",
+                "action": "open_spotify",
+                "query": clean_query,
+                "target": "kiosk",
+            })
+            return (
+                "Le credenziali Spotify Web API non sono ancora configurate in .env, "
+                "quindi ho aperto la ricerca Spotify direttamente sul Kiosk."
+            )
+        return (
+            "Per avviare musica su speaker Wi-Fi come Sonos, configura SPOTIFY_CLIENT_ID e SPOTIFY_CLIENT_SECRET "
+            "nel file master_server/.env e autorizza l'account su /spotify/login."
+        )
+
+    if not spotify_controller.is_authenticated():
+        return (
+            "Spotify è configurato ma non ancora collegato: apri http://127.0.0.1:8000/spotify/login "
+            "sul PC Master per autorizzare il tuo account."
+        )
+
+    try:
+        if not clean_query and clean_target:
+            res = spotify_controller.transfer_playback(clean_target, play=True)
+        else:
+            res = spotify_controller.play_on_device(
+                query=clean_query,
+                target=clean_target or None,
+                dispatch_kiosk_intent=notify_telemetry,
+                preferred_kind=clean_kind,
+                volume=volume,
+            )
+
+        if res.get("ok"):
+            item = res.get("item") or {}
+            notify_telemetry({
+                "type": "MUSIC_STATE",
+                "action": "play",
+                "ok": True,
+                "device_name": res.get("device_name", clean_target),
+                "track": item.get("name", clean_query),
+                "artist": item.get("subtitle", ""),
+                "kind": item.get("kind", "track"),
+            })
+        return res.get("message", "Spotify command executed.")
+    except Exception as exc:
+        logger.error(f"[COMMAND: play_music] Error: {exc}", exc_info=True)
+        return f"Error executing Spotify command: {exc}"
+
+
+def list_music_devices() -> str:
+    """
+    Lists all available music playback devices and speakers (Spotify Connect Wi-Fi speakers,
+    discovered Sonos rooms on LAN, PC, Android Kiosk, and Bluetooth audio outputs connected to the Kiosk).
+    """
+    logger.info("[COMMAND: list_music_devices] Querying Spotify Connect & Sonos LAN speakers...")
+    info = spotify_controller.list_available_speakers()
+    parts: List[str] = []
+
+    sp_devs = info.get("spotify_devices", [])
+    if sp_devs:
+        dev_strs = []
+        for d in sp_devs:
+            active_tag = " [ACTIVE]" if d.get("is_active") else ""
+            dev_strs.append(f"{d.get('name')} ({d.get('type')}){active_tag}")
+        parts.append("Spotify Connect devices: " + ", ".join(dev_strs))
+    elif info.get("spotify_error"):
+        parts.append(f"Spotify Connect: {info['spotify_error']}")
+    else:
+        parts.append("Spotify Connect devices: none active (open Spotify on a device or start a track)")
+
+    sonos = info.get("sonos_lan", [])
+    if sonos:
+        visible_sonos = [s for s in sonos if s.get("visible", True)] or sonos
+        sonos_strs = []
+        for s in visible_sonos:
+            grp = s.get("group_rooms") or []
+            grp_str = f" (group: {' + '.join(grp)})" if len(grp) > 1 else ""
+            sonos_strs.append(f"{s.get('room_name')} [{s.get('model_name')}]{grp_str}")
+        parts.append("Sonos speakers detected on Wi-Fi: " + ", ".join(sonos_strs))
+
+    mdns_lan = info.get("mdns_lan", [])
+    if mdns_lan:
+        mdns_strs = [
+            f"{d.get('name')} [{d.get('brand') or d.get('device_type') or 'mDNS'}] ({d.get('ip')})"
+            for d in mdns_lan
+        ]
+        parts.append("Standby mDNS devices on LAN: " + ", ".join(mdns_strs))
+
+    kiosk_bt = info.get("kiosk_audio_outputs", [])
+    if kiosk_bt:
+        bt_strs = [f"{o.get('name')} ({o.get('type')})" for o in kiosk_bt]
+        parts.append("Kiosk audio outputs: " + ", ".join(bt_strs))
+
+    if not parts:
+        return "No speakers or Spotify devices currently detected on the network."
+    return " | ".join(parts)
+
+
+def get_now_playing() -> str:
+    """
+    Returns the track currently playing on Spotify and which speaker/device it is playing on.
+    """
+    logger.info("[COMMAND: get_now_playing] Querying active Spotify playback...")
+    if not spotify_controller.is_configured() or not spotify_controller.is_authenticated():
+        return "Spotify Web API is not connected yet."
+    try:
+        pb = spotify_controller.get_current_playback()
+        if not pb.get("track"):
+            return pb.get("message", "No track currently playing on Spotify.")
+        state_str = "Now playing" if pb.get("playing") else "Paused"
+        artists = f" by {pb['artists']}" if pb.get("artists") else ""
+        dev = f" on {pb['device_name']}" if pb.get("device_name") else ""
+        return f"{state_str}: '{pb['track']}'{artists}{dev}."
+    except Exception as exc:
+        return f"Error fetching current playback: {exc}"
+
+
+_WMO_WEATHER_CODES: Dict[int, str] = {
+    0: "cielo sereno",
+    1: "prevalentemente sereno",
+    2: "parzialmente nuvoloso",
+    3: "coperto",
+    45: "nebbia",
+    48: "nebbia con brina",
+    51: "pioviggine leggera",
+    53: "pioviggine moderata",
+    55: "pioviggine intensa",
+    61: "pioggia debole",
+    63: "pioggia moderata",
+    65: "pioggia forte",
+    66: "pioggia gelata leggera",
+    67: "pioggia gelata forte",
+    71: "neve debole",
+    73: "neve moderata",
+    75: "neve forte",
+    77: "granuli di neve",
+    80: "rovesci leggeri",
+    81: "rovesci moderati",
+    82: "rovesci violenti",
+    85: "rovesci di neve leggeri",
+    86: "rovesci di neve forti",
+    95: "temporale",
+    96: "temporale con grandine leggera",
+    99: "temporale con grandine forte",
+}
+
+_SEARCH_GENAI_CLIENT: Any = None
+
+
+def _get_search_genai_client():
+    """Returns a lazily initialized Google GenAI client for web search grounding."""
+    global _SEARCH_GENAI_CLIENT
+    if _SEARCH_GENAI_CLIENT is None:
+        from google import genai
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key or api_key.startswith("INSERISCI"):
+            return None
+        _SEARCH_GENAI_CLIENT = genai.Client(api_key=api_key)
+    return _SEARCH_GENAI_CLIENT
+
+
+def get_weather(city: str = "", days: int = 2) -> str:
+    """
+    Fetches live weather conditions and forecast using Open-Meteo (ECMWF/ICON European models, free and no API key required).
+
+    Args:
+        city: City name requested by the user (e.g. 'Milano', 'Roma'). If empty, falls back to AXL_DEFAULT_CITY in .env.
+        days: Number of forecast days to include (1 for today only, 2 for today + tomorrow, up to 7).
+    """
+    target_city = str(city or "").strip() or os.getenv("AXL_DEFAULT_CITY", "").strip()
+    if not target_city:
+        return (
+            "Non hai specificato la città e AXL_DEFAULT_CITY non è impostato in .env. "
+            "Chiedi ad esempio 'che tempo fa a Milano'."
+        )
+
+    forecast_days = max(1, min(int(days or 2), 7))
+    logger.info(f"[COMMAND: get_weather] City='{target_city}' | Days={forecast_days}")
+
+    try:
+        geo_resp = requests.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": target_city, "count": 5, "language": "it", "format": "json"},
+            timeout=5.0,
+        )
+        geo_resp.raise_for_status()
+        results = geo_resp.json().get("results") or []
+        if not results:
+            return f"Non ho trovato la località '{target_city}' su Open-Meteo."
+
+        # Prefer Italian match when multiple homonymous cities exist worldwide
+        loc = next((r for r in results if str(r.get("country_code", "")).upper() == "IT"), results[0])
+        lat, lon = loc["latitude"], loc["longitude"]
+        place_label = loc.get("name", target_city)
+        if loc.get("admin1"):
+            place_label = f"{place_label} ({loc['admin1']})"
+
+        fc_resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "timezone": "auto",
+                "forecast_days": forecast_days,
+            },
+            timeout=6.0,
+        )
+        fc_resp.raise_for_status()
+        fc = fc_resp.json()
+
+        cur = fc.get("current") or {}
+        cur_code = int(cur.get("weather_code", 0))
+        cur_desc = _WMO_WEATHER_CODES.get(cur_code, f"codice meteo {cur_code}")
+        summary = (
+            f"Meteo attuale a {place_label}: {cur_desc}, {cur.get('temperature_2m')}°C "
+            f"(percepiti {cur.get('apparent_temperature')}°C), umidità {cur.get('relative_humidity_2m')}%, "
+            f"vento {cur.get('wind_speed_10m')} km/h"
+        )
+        if float(cur.get("precipitation") or 0) > 0:
+            summary += f", precipitazioni {cur.get('precipitation')} mm"
+        summary += "."
+
+        daily = fc.get("daily") or {}
+        dates = daily.get("time") or []
+        codes = daily.get("weather_code") or []
+        tmaxs = daily.get("temperature_2m_max") or []
+        tmins = daily.get("temperature_2m_min") or []
+        probs = daily.get("precipitation_probability_max") or []
+
+        fc_parts: List[str] = []
+        for idx in range(min(forecast_days, len(dates))):
+            day_label = "Oggi" if idx == 0 else ("Domani" if idx == 1 else dates[idx])
+            d_desc = _WMO_WEATHER_CODES.get(int(codes[idx]), "variabile") if idx < len(codes) else "variabile"
+            t_min = tmins[idx] if idx < len(tmins) else "?"
+            t_max = tmaxs[idx] if idx < len(tmaxs) else "?"
+            rain_p = probs[idx] if idx < len(probs) and probs[idx] is not None else "?"
+            fc_parts.append(f"{day_label}: {d_desc}, min {t_min}°C / max {t_max}°C, prob. pioggia {rain_p}%")
+
+        if fc_parts:
+            summary += " Previsioni: " + " | ".join(fc_parts) + "."
+        return summary
+    except Exception as exc:
+        logger.warning(f"[get_weather] Open-Meteo error for '{target_city}': {exc}")
+        return f"Errore nel recupero del meteo per '{target_city}': {exc}"
+
+
+def _european_aqi_label(aqi: Optional[float]) -> str:
+    """Maps European AQI index to a concise Italian qualitative label."""
+    if aqi is None:
+        return "non disponibile"
+    if aqi <= 20:
+        return "Buona"
+    if aqi <= 40:
+        return "Discreta"
+    if aqi <= 60:
+        return "Moderata"
+    if aqi <= 80:
+        return "Scarsa"
+    if aqi <= 100:
+        return "Molto scarsa"
+    return "Estremamente scarsa"
+
+
+def get_air_quality(city: str = "", days: int = 2) -> str:
+    """
+    Fetches live air quality and forecast (European AQI, PM2.5, PM10, NO2, O3) using Open-Meteo Air Quality API
+    (free, no API key required). Use this whenever the user asks about air quality, smog, pollution, PM2.5, PM10, or AQI.
+
+    Args:
+        city: City name requested by the user (e.g. 'Torino', 'Milano'). If empty, falls back to AXL_DEFAULT_CITY in .env.
+        days: Number of forecast days to include (1 for today, 2 for today + tomorrow, up to 5).
+    """
+    target_city = str(city or "").strip() or os.getenv("AXL_DEFAULT_CITY", "").strip()
+    if not target_city:
+        return (
+            "Non hai specificato la città e AXL_DEFAULT_CITY non è impostato in .env. "
+            "Chiedi ad esempio 'qualità dell'aria domani a Torino'."
+        )
+
+    forecast_days = max(1, min(int(days or 2), 5))
+    logger.info(f"[COMMAND: get_air_quality] City='{target_city}' | Days={forecast_days}")
+
+    try:
+        geo_resp = requests.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": target_city, "count": 5, "language": "it", "format": "json"},
+            timeout=5.0,
+        )
+        geo_resp.raise_for_status()
+        results = geo_resp.json().get("results") or []
+        if not results:
+            return f"Non ho trovato la località '{target_city}' su Open-Meteo."
+
+        loc = next((r for r in results if str(r.get("country_code", "")).upper() == "IT"), results[0])
+        lat, lon = loc["latitude"], loc["longitude"]
+        place_label = loc.get("name", target_city)
+        if loc.get("admin1"):
+            place_label = f"{place_label} ({loc['admin1']})"
+
+        aq_resp = requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",
+                "hourly": "european_aqi,pm2_5,pm10",
+                "timezone": "auto",
+                "forecast_days": forecast_days,
+            },
+            timeout=6.0,
+        )
+        aq_resp.raise_for_status()
+        aq = aq_resp.json()
+
+        cur = aq.get("current") or {}
+        cur_aqi = cur.get("european_aqi")
+        cur_pm25 = cur.get("pm2_5")
+        cur_pm10 = cur.get("pm10")
+        cur_no2 = cur.get("nitrogen_dioxide")
+        cur_o3 = cur.get("ozone")
+
+        summary = (
+            f"Qualità dell'aria attuale a {place_label}: {_european_aqi_label(cur_aqi)} "
+            f"(Indice Europeo AQI: {cur_aqi}, PM2.5: {cur_pm25} µg/m³, PM10: {cur_pm10} µg/m³"
+        )
+        if cur_no2 is not None:
+            summary += f", NO2: {cur_no2} µg/m³"
+        if cur_o3 is not None:
+            summary += f", Ozono: {cur_o3} µg/m³"
+        summary += ")."
+
+        hourly = aq.get("hourly") or {}
+        times = hourly.get("time") or []
+        h_aqi = hourly.get("european_aqi") or []
+        h_pm25 = hourly.get("pm2_5") or []
+        h_pm10 = hourly.get("pm10") or []
+
+        by_day: Dict[str, Dict[str, List[float]]] = {}
+        for idx, ts in enumerate(times):
+            day_key = str(ts)[:10]
+            bucket = by_day.setdefault(day_key, {"aqi": [], "pm25": [], "pm10": []})
+            if idx < len(h_aqi) and h_aqi[idx] is not None:
+                bucket["aqi"].append(float(h_aqi[idx]))
+            if idx < len(h_pm25) and h_pm25[idx] is not None:
+                bucket["pm25"].append(float(h_pm25[idx]))
+            if idx < len(h_pm10) and h_pm10[idx] is not None:
+                bucket["pm10"].append(float(h_pm10[idx]))
+
+        day_parts: List[str] = []
+        for d_idx, day_key in enumerate(sorted(by_day.keys())[:forecast_days]):
+            bucket = by_day[day_key]
+            day_label = "Oggi" if d_idx == 0 else ("Domani" if d_idx == 1 else day_key)
+            if not bucket["aqi"]:
+                continue
+            avg_aqi = round(sum(bucket["aqi"]) / len(bucket["aqi"]))
+            max_aqi = round(max(bucket["aqi"]))
+            avg_pm25 = round(sum(bucket["pm25"]) / len(bucket["pm25"]), 1) if bucket["pm25"] else "?"
+            avg_pm10 = round(sum(bucket["pm10"]) / len(bucket["pm10"]), 1) if bucket["pm10"] else "?"
+            day_parts.append(
+                f"{day_label}: {_european_aqi_label(avg_aqi)} (AQI medio {avg_aqi}, picco {max_aqi}, "
+                f"PM2.5 medio {avg_pm25} µg/m³, PM10 medio {avg_pm10} µg/m³)"
+            )
+
+        if day_parts:
+            summary += " Previsioni giornaliere: " + " | ".join(day_parts) + "."
+        return summary
+    except Exception as exc:
+        logger.warning(f"[get_air_quality] Open-Meteo error for '{target_city}': {exc}")
+        return f"Errore nel recupero della qualità dell'aria per '{target_city}': {exc}"
+
+
+def _fallback_free_web_search(query: str) -> Optional[str]:
+    """
+    Free no-key fallback search when Gemini Google Search grounding hits 429 / Free-Tier limit: 0.
+    Uses Google News RSS for news queries and DuckDuckGo HTML for general web queries.
+    """
+    import html as html_lib
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+
+    lower = query.lower()
+    is_news = any(k in lower for k in ("notizi", "news", "cronaca", "aggiornament", "ultim", "giornale", "oggi in italia"))
+
+    if is_news:
+        try:
+            # Use top Italian headlines feed for broad "news in Italy" requests
+            generic_it = any(p in lower for p in ("notizie in italia", "notizie italia", "ultime notizie")) and len(lower.split()) <= 8
+            if generic_it:
+                rss_url = "https://news.google.com/rss?hl=it&gl=IT&ceid=IT:it"
+            else:
+                rss_url = f"https://news.google.com/rss/search?q={urllib.parse.quote_plus(query)}&hl=it&gl=IT&ceid=IT:it"
+            resp = requests.get(rss_url, timeout=6.0, headers={"User-Agent": "Mozilla/5.0"})
+            if resp.status_code == 200:
+                root = ET.fromstring(resp.text)
+                items = root.findall(".//item")[:6]
+                headlines: List[str] = []
+                for it in items:
+                    title = (it.findtext("title") or "").strip()
+                    pub = (it.findtext("pubDate") or "").strip()
+                    if title:
+                        headlines.append(f"- {title}" + (f" ({pub[:16]})" if pub else ""))
+                if headlines:
+                    return "Ultime notizie (Google News RSS):\n" + "\n".join(headlines)
+        except Exception as exc:
+            logger.debug(f"[web_search fallback] Google News RSS failed: {exc}")
+
+    try:
+        ddg_resp = requests.post(
+            "https://html.duckduckgo.com/html/",
+            data={"q": query},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=6.0,
+        )
+        if ddg_resp.status_code == 200:
+            titles = re.findall(r'class="result__a"[^>]*>(.*?)</a>', ddg_resp.text, flags=re.DOTALL)
+            snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', ddg_resp.text, flags=re.DOTALL)
+            results: List[str] = []
+            for idx, raw_t in enumerate(titles[:5]):
+                clean_t = html_lib.unescape(re.sub(r"<[^>]+>", "", raw_t)).strip()
+                clean_s = ""
+                if idx < len(snippets):
+                    clean_s = html_lib.unescape(re.sub(r"<[^>]+>", "", snippets[idx])).strip()
+                if clean_t:
+                    results.append(f"- {clean_t}: {clean_s}" if clean_s else f"- {clean_t}")
+            if results:
+                return "Risultati web (DuckDuckGo):\n" + "\n".join(results)
+    except Exception as exc:
+        logger.debug(f"[web_search fallback] DuckDuckGo failed: {exc}")
+
+    return None
+
+
+def web_search(query: str) -> str:
+    """
+    Searches Google online for up-to-date news, sports results, events, prices, or recent real-world facts.
+    Automatically falls back to free Google News RSS / DuckDuckGo if Gemini Search Grounding hits 429 quota limits.
+
+    Args:
+        query: Concise search query in natural language (e.g. 'ultime notizie Italia oggi', 'risultato partita Milan ieri').
+    """
+    clean_q = str(query or "").strip()
+    if not clean_q:
+        return "Query di ricerca vuota."
+
+    logger.info(f"[COMMAND: web_search] Query: '{clean_q}'")
+    client = _get_search_genai_client()
+    if client is not None:
+        try:
+            from google.genai import types
+            search_model = (
+                os.getenv("GEMINI_SEARCH_MODEL", "").strip()
+                or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+                or "gemini-3.5-flash-lite"
+            )
+            prompt = (
+                f"Search the web and answer concisely with accurate, up-to-date facts, dates, and numbers "
+                f"for the following query:\n{clean_q}"
+            )
+            resp = client.models.generate_content(
+                model=search_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                    temperature=0.2,
+                ),
+            )
+            answer = (resp.text or "").strip()
+            if answer:
+                return answer
+        except Exception as exc:
+            logger.warning(f"[web_search] Google Search grounding failed for '{clean_q}': {exc}")
+
+    # Free fallback when billing/Search Grounding is disabled (429 limit: 0) or unavailable
+    fallback_res = _fallback_free_web_search(clean_q)
+    if fallback_res:
+        return fallback_res
+    return f"Ricerca online non riuscita per '{clean_q}'."
 
 
 def add_task(text: str) -> str:
@@ -1341,6 +1908,14 @@ def detect_clock_date_intent(text: str) -> Optional[str]:
     has_time = any(re.search(p, lower) for p in time_patterns)
     has_date = any(re.search(p, lower) for p in date_patterns)
 
+    # If the user asks for the time in a specific city/country (e.g. "in new york", "a tokyo"),
+    # delegate the entire query to Gemini instead of returning local system time (or partial date-only).
+    if has_time and re.search(
+        r"\b(?:in|at|a|ad)\s+(?!the\s+moment\b|this\s+moment\b|casa\b|questo\s+momento\b|questo\s+istante\b)[a-zàèéìòù]{2,}",
+        lower,
+    ):
+        return None
+
     if has_time and has_date:
         return "both"
     elif has_time:
@@ -1408,6 +1983,218 @@ def is_compound_ai_query(text: str) -> bool:
         return True
 
     return False
+
+
+def _extract_trailing_speaker_target(text: str) -> Tuple[str, str]:
+    """Splits an optional trailing 'su/on <speaker>' clause from a clean music command."""
+    m = re.match(r"^(.*?)\s+(?:su|sul|sulla|in|on)\s+([a-z0-9àèéìòù _-]{2,28})$", text, re.IGNORECASE)
+    if m and m.group(1).strip():
+        return m.group(1).strip(), m.group(2).strip()
+    return text.strip(), ""
+
+
+def detect_music_fast_path(text: str, lang: str = "it") -> Optional[Dict[str, Any]]:
+    """
+    Tier-1 regex router for deterministic music controls and direct play requests.
+    Returns None for vague/descriptive music requests so Gemini Brain can disambiguate them.
+    """
+    raw = re.sub(r"[?!.,;:]+$", "", (text or "").strip())
+    raw = re.sub(r"\s+(?:per\s+favore|grazie|please|thanks)$", "", raw, flags=re.IGNORECASE).strip()
+    if not raw:
+        return None
+    low = raw.lower()
+
+    # 1. Pause / Stop music
+    m = re.match(
+        r"^(?:metti\s+(?:in\s+)?pausa|pausa(?:\s+(?:la\s+)?musica)?|ferma(?:\s+(?:la\s+)?musica)?|stop(?:\s+(?:la\s+)?musica|\s+music)?|pause(?:\s+music)?|stop\s+playing)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("pause", target=tgt)
+        return {"handled": True, "type": "music_pause", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 2. Resume / Unpause
+    m = re.match(
+        r"^(?:riprendi(?:\s+(?:la\s+)?musica)?|continua(?:\s+(?:la\s+)?musica)?|togli\s+(?:la\s+)?pausa|resume(?:\s+music)?|unpause|play(?:\s+music)?|riproduci)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("resume", target=tgt)
+        return {"handled": True, "type": "music_resume", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 3. Next / Skip
+    m = re.match(
+        r"^(?:prossima(?:\s+(?:canzone|traccia|brano))?|canzone\s+successiva|avanti|salta(?:\s+(?:questa\s+)?(?:canzone|traccia|brano))?|next(?:\s+(?:song|track))?|skip(?:\s+(?:song|track))?)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("next", target=tgt)
+        return {"handled": True, "type": "music_next", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 4. Previous
+    m = re.match(
+        r"^(?:(?:canzone|traccia|brano)\s+precedente|precedente|indietro|torna\s+indietro|canzone\s+(?:di\s+)?prima|previous(?:\s+(?:song|track))?|prev|go\s+back)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("previous", target=tgt)
+        return {"handled": True, "type": "music_previous", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 5. Restart current track
+    m = re.match(
+        r"^(?:ricomincia(?:\s+(?:la\s+)?(?:canzone|traccia|brano))?|da\s+capo|riparti\s+da\s+capo|restart(?:\s+(?:this\s+)?(?:song|track))?)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("restart", target=tgt)
+        return {"handled": True, "type": "music_restart", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 6. Loop / Repeat
+    m = re.match(
+        r"^(?:ripeti\s+(?:questa\s+|la\s+)?(?:canzone|traccia|brano)|metti\s+in\s+loop(?:\s+(?:questa\s+|la\s+)?(?:canzone|traccia|brano))?|loop\s+(?:this\s+)?(?:song|track)|repeat\s+(?:this\s+)?(?:song|track))(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("loop", target=tgt, repeat_mode="track")
+        return {"handled": True, "type": "music_loop", "reply": f"{get_random_dog_sound()} {res}"}
+
+    m = re.match(
+        r"^(?:ripeti\s+(?:la\s+)?(?:playlist|coda)|loop\s+(?:playlist|album|context)|repeat\s+(?:playlist|all))(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("loop", target=tgt, repeat_mode="context")
+        return {"handled": True, "type": "music_loop", "reply": f"{get_random_dog_sound()} {res}"}
+
+    m = re.match(
+        r"^(?:(?:togli|disattiva|stop)\s+(?:il\s+)?(?:loop|ripeti|ripetizione)|(?:disable|turn\s+off)\s+(?:loop|repeat))(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("loop", target=tgt, repeat_mode="off")
+        return {"handled": True, "type": "music_loop", "reply": f"{get_random_dog_sound()} {res}"}
+
+    m = re.match(
+        r"^(?:loop|ripeti|attiva\s+(?:il\s+)?loop|toggle\s+loop)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("loop", target=tgt, repeat_mode="toggle")
+        return {"handled": True, "type": "music_loop", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 7. Shuffle
+    m = re.match(
+        r"^(?:(?:attiva|metti|togli|disattiva)?\s*(?:la\s+)?(?:riproduzione\s+casuale|modalit[aà]\s+casuale|casuale|shuffle)|shuffle(?:\s+(?:on|off))?)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("shuffle", target=tgt)
+        return {"handled": True, "type": "music_shuffle", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 8. Volume controls
+    m = re.match(r"^(?:alza|aumenta)\s+(?:il\s+)?volume(?:\s+della\s+musica)?(?:\s+(?:su|sul|sulla|on)\s+(.+))?$", low)
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("volume_up", target=tgt)
+        return {"handled": True, "type": "music_volume", "reply": f"{get_random_dog_sound()} {res}"}
+
+    m = re.match(r"^(?:abbassa|diminuisci|riduci)\s+(?:il\s+)?volume(?:\s+della\s+musica)?(?:\s+(?:su|sul|sulla|on)\s+(.+))?$", low)
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("volume_down", target=tgt)
+        return {"handled": True, "type": "music_volume", "reply": f"{get_random_dog_sound()} {res}"}
+
+    m = re.match(
+        r"^(?:(?:metti|imposta|porta)\s+(?:il\s+)?volume(?:\s+a|\s+al)?|volume(?:\s+a|\s+al)?)\s+(\d{1,3})\s*%?(?:\s+(?:su|sul|sulla|on)\s+(.+))?$",
+        low,
+    )
+    if m:
+        vol = max(0, min(100, int(m.group(1))))
+        tgt = (m.group(2) or "").strip()
+        res = media_control("set_volume", target=tgt, volume=vol)
+        return {"handled": True, "type": "music_volume", "reply": f"{get_random_dog_sound()} {res}"}
+
+    m = re.match(r"^(?:muta|silenzia)\s+(?:la\s+musica|spotify|lo\s+speaker|l[' ]audio)(?:\s+(?:su|sul|sulla|on)\s+(.+))?$", low)
+    if m:
+        tgt = (m.group(1) or "").strip()
+        res = media_control("mute", target=tgt)
+        return {"handled": True, "type": "music_volume", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 9. Now playing
+    if re.match(r"^(?:che\s+canzone\s+[eè]|cosa\s+sta\s+suonando|titolo\s+(?:della\s+)?canzone|what(?:'s|\s+is)\s+playing)$", low):
+        res = get_now_playing()
+        return {"handled": True, "type": "music_now_playing", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 9b. Transfer / switch active speaker (e.g. 'usa sonos', 'passa su salotto', 'sposta sul pc')
+    m = re.match(
+        r"^(?:usa|passa\s+a|passa\s+su|sposta(?:\s+(?:la\s+)?musica)?\s+(?:su|sul|sulla|in)|trasferisci(?:\s+(?:la\s+)?musica)?\s+(?:su|sul|sulla|in)|metti\s+su|use|switch\s+to|move\s+to)\s+([a-z0-9àèéìòù _-]{2,28})$",
+        low,
+    )
+    if m:
+        tgt = m.group(1).strip()
+        if tgt not in ("pausa", "muto", "silenzioso", "ripeti", "loop", "casuale", "shuffle"):
+            res = media_control("transfer", target=tgt)
+            return {"handled": True, "type": "music_transfer", "reply": f"{get_random_dog_sound()} {res}"}
+
+    # 10. Direct Play (<title/artist> [su <speaker>] [con volume <N>%]) — delegate vague/descriptive requests to Gemini
+    m = re.match(r"^(?:riproduci|metti|fammi\s+sentire|ascolta|play)\s+(.+)$", raw, re.IGNORECASE)
+    if m:
+        body = m.group(1).strip()
+        requested_vol: Optional[int] = None
+        vol_tail = re.search(r"\s+(?:con|al|a)\s+volume(?:\s+(?:al|a))?\s*(\d{1,3})\s*%?$", body, re.IGNORECASE)
+        if vol_tail:
+            requested_vol = max(0, min(100, int(vol_tail.group(1))))
+            body = body[:vol_tail.start()].strip()
+
+        query_part, tgt = _extract_trailing_speaker_target(body)
+        q_low = query_part.lower()
+
+        # Skip non-music system phrases so they never hijack play_music
+        non_music_kws = ("timer", "sveglia", "alarm", "silenzioso", "modalità", "modalita", "restrict", "paranoid", "friendly", "telemetria")
+        if any(k in q_low for k in non_music_kws):
+            return None
+
+        # Delegate vague, descriptive, or long conversational requests to Gemini Brain
+        vague_markers = (
+            "quella", "quello", "qualcosa", "una canzone", "un brano", "un po'", "un po ", "qualche",
+            "che fa", "che dice", "sugli", "sulla", "simile", "famosa", "famoso", "something",
+            "anything", "that song", "similar to", "rilassante", "triste", "allegra", "carica",
+        )
+        if any(vm in q_low for vm in vague_markers) or len(query_part.split()) > 6:
+            return None
+
+        kind = ""
+        for prefix, k_val in (
+            ("la playlist ", "playlist"),
+            ("playlist ", "playlist"),
+            ("l'album ", "album"),
+            ("album ", "album"),
+            ("l'artista ", "artist"),
+            ("la canzone ", "track"),
+            ("il brano ", "track"),
+        ):
+            if q_low.startswith(prefix):
+                kind = k_val
+                query_part = query_part[len(prefix):].strip()
+                break
+
+        if not query_part:
+            return None
+
+        res = play_music(query=query_part, target=tgt, kind=kind, volume=requested_vol)
+        return {"handled": True, "type": "music_play", "reply": f"{get_random_dog_sound()} {res}"}
+
+    return None
 
 
 def handle_local_fast_path(
@@ -1694,6 +2481,11 @@ def handle_local_fast_path(
                 "reply": reply
             }
 
+    # 8. Music & Media Controls / Direct Play (0 API calls; vague requests fall through to Gemini)
+    music_fast = detect_music_fast_path(text, lang=lang)
+    if music_fast is not None:
+        return music_fast
+
     return None
 
 
@@ -1708,6 +2500,11 @@ REGISTERED_TOOLS: List[Callable[..., Any]] = [
     toggle_telemetry_hud,
     media_control,
     play_music,
+    list_music_devices,
+    get_now_playing,
+    get_weather,
+    get_air_quality,
+    web_search,
     execute_slave_command,
     set_security_mode,
     set_mute_mode,

@@ -5,21 +5,26 @@ websockets>=12.0
 pydantic>=2.7.0
 
 # Numerical & Audio Processing
-numpy>=1.26.0,<2.0.0
+numpy>=2.0.2
 soundfile>=0.12.1
 
 # Edge Inference Engines (x86_64 CPU AVX2)
+# Note: On Python 3.12+/3.13, install openwakeword with `--no-deps` because
+# audio_pipeline.py uses onnxruntime (tflite-runtime is not needed).
 onnxruntime>=1.18.0
 openwakeword>=0.6.0
 sherpa-onnx>=1.10.0
-faster-whisper>=1.0.0
+# Optional local STT (faster-whisper): see requirements-local-stt.txt (only needed if AXL_STT_BACKEND=local)
 
-# Cloud Cognition
+# Cloud Cognition & Spotify Connect
 google-genai>=0.1.1
+requests>=2.31.0
+cryptography>=42.0.0
 
-# Local & Cloud Neural TTS Engines
-piper-tts>=1.2.0
+# Hybrid Neural TTS Engines (Edge-TTS Diego + Local Pocket-TTS Giovanni fallback + Piper Bryce EN)
 edge-tts>=7.0.0
+piper-tts>=1.2.0
+pocket-tts>=4.0.0
 
 # Development & Mocking (Audio Loopback test)
 sounddevice>=0.4.6
