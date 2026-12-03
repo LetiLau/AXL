@@ -241,7 +241,7 @@ def run_pairing_server(creds_path: Path, timeout_sec: int = 60) -> Dict[str, Any
     """
     _require_cryptography()
     if not shutil.which("avahi-publish-service"):
-        return {"ok": False, "message": "avahi-publish-service non trovato sul sistema."}
+        return {"ok": False, "message": "avahi-publish-service not found on system."}
 
     local_device_id = hashlib.sha1(socket.gethostname().encode("utf-8")).hexdigest()
     priv_key, pub_bytes = _dh_generate_keypair()
@@ -337,18 +337,18 @@ def run_pairing_server(creds_path: Path, timeout_sec: int = 60) -> Dict[str, Any
     )
     try:
         print(
-            f"[Spotify Pair] Ricevitore 'A-X-L Pair' attivo sulla rete (porta {port}) per {timeout_sec}s.\n"
-            "Apri l'app Spotify sul telefono -> Dispositivi -> tocca 'A-X-L Pair'!"
+            f"[Spotify Pair] Receiver 'A-X-L Pair' active on network (port {port}) for {timeout_sec}s.\n"
+            "Open the Spotify app on your phone -> Devices -> tap 'A-X-L Pair'!"
         )
         signaled = done_event.wait(timeout=timeout_sec)
         if not signaled:
-            return {"ok": False, "message": "Timeout pairing (nessun tocco ricevuto su 'A-X-L Pair')."}
+            return {"ok": False, "message": "Pairing timed out (no tap received on 'A-X-L Pair')."}
         if result_holder.get("ok"):
             return {
                 "ok": True,
-                "message": f"Pairing completato per '{result_holder.get('username')}'! Salvato in {creds_path.name}.",
+                "message": f"Pairing completed for '{result_holder.get('username')}'! Saved to {creds_path.name}.",
             }
-        return {"ok": False, "message": result_holder.get("message", "Pairing fallito.")}
+        return {"ok": False, "message": result_holder.get("message", "Pairing failed.")}
     finally:
         avahi_proc.terminate()
         try:

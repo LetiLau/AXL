@@ -36,6 +36,7 @@ from spotify_controller import spotify_controller
 from tts_engine import PiperTTSEngine, detect_language
 from stt_engine import STTBackendError, STTEngine
 from telemetry_utils import collect_system_telemetry
+from logging_utils import setup_logging
 from console_manager import ConsoleManager
 from commands import (
     detect_enrollment_intent,
@@ -55,18 +56,8 @@ from commands import (
 THRESHOLD_VAR = float(os.getenv("AXL_SPEAKER_THRESHOLD", "0.48"))  # Configurable via .env, calibrated with tools/calibrate_speaker.py
 WAKEWORD_THRESHOLD = float(os.getenv("AXL_WAKEWORD_THRESHOLD", "0.48"))  # Configurable via .env, prevents false positives
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [%(name)s]: %(message)s",
-)
+setup_logging(level=logging.INFO)
 logger = logging.getLogger("AXL-Master")
-
-# Suppress verbose third-party loggers for a clean terminal output
-logging.getLogger("google_genai").setLevel(logging.WARNING)
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
-logging.getLogger("websockets").setLevel(logging.WARNING)
-logging.getLogger("faster_whisper").setLevel(logging.WARNING)
 
 THINKING_PHRASES_IT = [
     "*pant* Sto elaborando, dammi un secondo...",

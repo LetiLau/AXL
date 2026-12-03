@@ -794,7 +794,7 @@ class SpotifyController:
         sonos_list = self.discover_sonos_speakers(force_refresh=True)
         coordinators = [s for s in sonos_list if s.get("is_coordinator", True)] or sonos_list
         if not coordinators:
-            return {"ok": False, "message": "Nessuno speaker Sonos rilevato sulla Wi-Fi LAN.", "accounts": []}
+            return {"ok": False, "message": "No Sonos speakers detected on Wi-Fi LAN.", "accounts": []}
 
         sp = coordinators[0]
         ip = sp["ip"]
@@ -1574,7 +1574,7 @@ class SpotifyController:
                                 if stale_uri_3:
                                     return (
                                         False,
-                                        f"Il dispositivo ha ripreso il brano precedente ({stale_uri_3}) ignorando '{item.get('name', expected_uri)}'.",
+                                        f"Device resumed previous track ({stale_uri_3}) and ignored '{item.get('name', expected_uri)}'.",
                                     )
             except Exception as exc:
                 logger.debug(f"[Spotify Play] Post-play verification skipped: {exc}")
@@ -1606,7 +1606,7 @@ class SpotifyController:
             return {
                 "ok": False,
                 "reason": "no_results",
-                "message": f"Non ho trovato nulla su Spotify per '{query}'.",
+                "message": f"No Spotify results found for '{query}'.",
             }
 
         # If target refers to the Android Kiosk / phone / Bluetooth on phone and no Smartphone is active yet,
@@ -1629,8 +1629,8 @@ class SpotifyController:
                 "device_name": "Galaxy A33 Kiosk",
                 "item": item,
                 "message": (
-                    f"Ho avviato Spotify sul Kiosk per riprodurre '{item['name']}'."
-                    if item else "Ho aperto Spotify sul Kiosk."
+                    f"Launched Spotify on Kiosk to play '{item['name']}'."
+                    if item else "Opened Spotify on Kiosk."
                 ),
             }
 
@@ -1655,14 +1655,14 @@ class SpotifyController:
             )
             if lan_sonos and self.play_spotify_item_on_sonos_upnp(lan_sonos, item, volume=volume):
                 room = lan_sonos.get("room_name", "Sonos")
-                subtitle = f" di {item['subtitle']}" if item.get("subtitle") else ""
+                subtitle = f" by {item['subtitle']}" if item.get("subtitle") else ""
                 vol_suffix = f" (volume {int(volume)}%)" if volume is not None else ""
                 return {
                     "ok": True,
                     "via": "sonos_upnp",
                     "device_name": room,
                     "item": item,
-                    "message": f"Riproduco '{item['name']}'{subtitle} su {room}{vol_suffix}.",
+                    "message": f"Playing '{item['name']}'{subtitle} on {room}{vol_suffix}.",
                 }
 
         if matched_dev is None:
@@ -1674,21 +1674,21 @@ class SpotifyController:
                     "reason": "spotify_devices_sleeping",
                     "sonos_lan": sonos_names,
                     "message": (
-                        f"Vedo i Sonos sulla rete Wi-Fi ({', '.join(sonos_names)}), "
-                        "ma Spotify Connect non mostra ancora dispositivi attivi. "
-                        "Avvia Spotify una volta verso lo speaker o apri Spotify sul telefono per svegliare il collegamento."
+                        f"Sonos speaker(s) visible on Wi-Fi ({', '.join(sonos_names)}), "
+                        "but Spotify Connect shows no active devices yet. "
+                        "Start Spotify once toward the speaker or open Spotify on your phone to wake the link."
                     ),
                 }
             if norm_target:
-                avail_str = ", ".join(avail_names) if avail_names else "nessuno attivo"
+                avail_str = ", ".join(avail_names) if avail_names else "none active"
                 return {
                     "ok": False,
                     "reason": "device_not_found",
                     "available_devices": avail_names,
                     "sonos_lan": sonos_names,
                     "message": (
-                        f"Non trovo lo speaker '{target}' tra i dispositivi Spotify disponibili "
-                        f"(disponibili ora: {avail_str})."
+                        f"Speaker '{target}' not found among available Spotify devices "
+                        f"(currently available: {avail_str})."
                     ),
                 }
             return {
@@ -1696,8 +1696,8 @@ class SpotifyController:
                 "reason": "no_active_devices",
                 "sonos_lan": sonos_names,
                 "message": (
-                    "Nessun dispositivo Spotify Connect attivo al momento. "
-                    + (f"Sulla rete Wi-Fi vedo i Sonos: {', '.join(sonos_names)}." if sonos_names else "")
+                    "No active Spotify Connect device at the moment. "
+                    + (f"Sonos speakers visible on Wi-Fi: {', '.join(sonos_names)}." if sonos_names else "")
                 ).strip(),
             }
 
@@ -1720,15 +1720,15 @@ class SpotifyController:
                 "ok": False,
                 "reason": "api_error",
                 "device": matched_dev,
-                "message": f"Errore Spotify durante l'avvio su '{matched_dev.get('name')}': {err_detail}",
+                "message": f"Spotify error starting playback on '{matched_dev.get('name')}': {err_detail}",
             }
 
         dev_name = matched_dev.get("name", "Speaker")
         if item:
-            subtitle = f" di {item['subtitle']}" if item.get("subtitle") else ""
-            msg = f"Riproduco '{item['name']}'{subtitle} su {dev_name}."
+            subtitle = f" by {item['subtitle']}" if item.get("subtitle") else ""
+            msg = f"Playing '{item['name']}'{subtitle} on {dev_name}."
         else:
-            msg = f"Musica spostata e avviata su {dev_name}."
+            msg = f"Music transferred and started on {dev_name}."
 
         return {
             "ok": True,
@@ -1749,10 +1749,10 @@ class SpotifyController:
             matched_dev = self._wake_sonos_or_mdns_device(target, sonos_speakers=sonos_speakers)
 
         if matched_dev is None:
-            avail_str = ", ".join(d.get("name", "?") for d in all_devs) or "nessuno"
+            avail_str = ", ".join(d.get("name", "?") for d in all_devs) or "none"
             return {
                 "ok": False,
-                "message": f"Non trovo lo speaker '{target}' su Spotify Connect (disponibili: {avail_str}).",
+                "message": f"Speaker '{target}' not found on Spotify Connect (available: {avail_str}).",
             }
 
         resp = self._api_request(
@@ -1765,11 +1765,11 @@ class SpotifyController:
                 "ok": True,
                 "device": matched_dev,
                 "device_name": matched_dev.get("name", target),
-                "message": f"Riproduzione trasferita su {matched_dev.get('name', target)}.",
+                "message": f"Playback transferred to {matched_dev.get('name', target)}.",
             }
         return {
             "ok": False,
-            "message": f"Impossibile trasferire la musica su {matched_dev.get('name', target)} ({resp.status_code}).",
+            "message": f"Unable to transfer playback to {matched_dev.get('name', target)} ({resp.status_code}).",
         }
 
     @staticmethod
@@ -1829,13 +1829,13 @@ class SpotifyController:
             seek_params["position_ms"] = 0
             resp = self._api_request("PUT", "/me/player/seek", params=seek_params)
             if resp.status_code in (200, 202, 204):
-                return {"ok": True, "message": f"Brano riavviato dall'inizio su {dev_label}."}
+                return {"ok": True, "message": f"Track restarted from beginning on {dev_label}."}
         elif act == "seek" and position_ms is not None:
             seek_params = dict(params)
             seek_params["position_ms"] = max(0, int(position_ms))
             resp = self._api_request("PUT", "/me/player/seek", params=seek_params)
             if resp.status_code in (200, 202, 204):
-                return {"ok": True, "message": f"Posizione aggiornata su {dev_label}."}
+                return {"ok": True, "message": f"Playback position updated on {dev_label}."}
         elif act in ("loop", "repeat", "loop_track", "loop_context", "loop_playlist", "loop_off"):
             if act == "loop_track":
                 resolved_repeat = "track"
@@ -1861,9 +1861,9 @@ class SpotifyController:
             resp = self._api_request("PUT", "/me/player/repeat", params=rep_params)
             if resp.status_code in (200, 202, 204):
                 labels = {
-                    "track": f"Loop attivo sul brano in corso su {dev_label}.",
-                    "context": f"Loop attivo su tutta la playlist/album su {dev_label}.",
-                    "off": f"Loop disattivato su {dev_label}.",
+                    "track": f"Track repeat enabled on {dev_label}.",
+                    "context": f"Playlist/album repeat enabled on {dev_label}.",
+                    "off": f"Repeat disabled on {dev_label}.",
                 }
                 return {
                     "ok": True,
@@ -1876,11 +1876,11 @@ class SpotifyController:
                     "ok": True,
                     "repeat_state": resolved_repeat,
                     "device_name": dev_label,
-                    "message": f"Modalità loop '{resolved_repeat}' impostata direttamente su Sonos.",
+                    "message": f"Repeat mode '{resolved_repeat}' set directly on Sonos.",
                 }
             return {
                 "ok": False,
-                "message": f"Errore Spotify ({resp.status_code}) impostando loop '{resolved_repeat}' su {dev_label}: {resp.text}",
+                "message": f"Spotify error ({resp.status_code}) setting repeat '{resolved_repeat}' on {dev_label}: {resp.text}",
             }
         elif act in ("shuffle", "random", "casuale"):
             # Toggle shuffle state on active playlist/album playback unless explicitly specified
@@ -1906,27 +1906,27 @@ class SpotifyController:
                     "shuffle_state": target_shuffle,
                     "device_name": dev_label,
                     "message": (
-                        f"Riproduzione casuale attivata su {dev_label}."
+                        f"Shuffle enabled on {dev_label}."
                         if target_shuffle
-                        else f"Riproduzione casuale disattivata su {dev_label}."
+                        else f"Shuffle disabled on {dev_label}."
                     ),
                 }
             return {
                 "ok": False,
-                "message": f"Riproduzione casuale non disponibile su {dev_label} ({resp.status_code}).",
+                "message": f"Shuffle unavailable on {dev_label} ({resp.status_code}).",
             }
         elif act in ("volume_up", "volume_down", "set_volume", "mute"):
             if matched_dev and matched_dev.get("supports_volume") is False:
                 # Try direct Sonos UPnP first in case this is a Sonos room, otherwise report device limitation honestly
                 if self._try_sonos_upnp_fallback(norm_target, sonos_speakers, "set_volume", volume):
-                    return {"ok": True, "device_name": dev_label, "message": f"Volume Sonos impostato."}
+                    return {"ok": True, "device_name": dev_label, "message": "Sonos volume set."}
                 return {
                     "ok": False,
                     "volume_unsupported": True,
                     "device_name": dev_label,
                     "message": (
-                        f"Spotify Connect non permette la regolazione remota del volume su {dev_label} "
-                        "(limitazione del dispositivo/app)."
+                        f"Spotify Connect does not allow remote volume control on {dev_label} "
+                        "(device/app limitation)."
                     ),
                 }
             target_vol = volume
@@ -1945,36 +1945,36 @@ class SpotifyController:
             vol_params["volume_percent"] = target_vol
             resp = self._api_request("PUT", "/me/player/volume", params=vol_params)
             if resp.status_code in (200, 202, 204):
-                return {"ok": True, "device_name": dev_label, "message": f"Volume su {dev_label} impostato al {target_vol}%."}
+                return {"ok": True, "device_name": dev_label, "message": f"Volume on {dev_label} set to {target_vol}%."}
             # Local Sonos UPnP volume fallback if Spotify Connect volume is restricted
             if self._try_sonos_upnp_fallback(norm_target, sonos_speakers, act, volume=target_vol):
-                return {"ok": True, "device_name": dev_label, "message": f"Volume Sonos regolato via rete locale."}
+                return {"ok": True, "device_name": dev_label, "message": "Sonos volume adjusted via local LAN."}
             if resp.status_code == 403:
                 return {
                     "ok": False,
                     "volume_unsupported": True,
                     "device_name": dev_label,
                     "message": (
-                        f"Spotify Connect non permette la regolazione remota del volume su {dev_label} "
-                        "(403: controllo volume disabilitato dal dispositivo)."
+                        f"Spotify Connect does not allow remote volume control on {dev_label} "
+                        "(403: volume control disabled by device)."
                     ),
                 }
-            return {"ok": False, "device_name": dev_label, "message": f"Errore regolazione volume su {dev_label} ({resp.status_code})."}
+            return {"ok": False, "device_name": dev_label, "message": f"Volume adjustment error on {dev_label} ({resp.status_code})."}
         else:
-            return {"ok": False, "message": f"Azione multimediale non supportata: {action}"}
+            return {"ok": False, "message": f"Unsupported media action: {action}"}
 
         if resp.status_code in (200, 202, 204):
-            return {"ok": True, "message": f"Comando '{act}' eseguito su {dev_label}."}
+            return {"ok": True, "message": f"Command '{act}' executed on {dev_label}."}
 
         # Fallback to direct Sonos UPnP if Spotify Connect failed for a Sonos speaker
         if sonos_speakers is None:
             sonos_speakers = self.discover_sonos_speakers()
         if self._try_sonos_upnp_fallback(norm_target, sonos_speakers, act, position_ms=position_ms):
-            return {"ok": True, "message": f"Comando '{act}' eseguito direttamente su Sonos."}
+            return {"ok": True, "message": f"Command '{act}' executed directly on Sonos."}
 
         return {
             "ok": False,
-            "message": f"Errore Spotify ({resp.status_code}) eseguendo '{act}' su {dev_label}: {resp.text}",
+            "message": f"Spotify error ({resp.status_code}) executing '{act}' on {dev_label}: {resp.text}",
         }
 
     def _try_sonos_upnp_fallback(
@@ -2026,7 +2026,7 @@ class SpotifyController:
                 "duration_ms": 0,
                 "repeat_state": "off",
                 "shuffle_state": False,
-                "message": "Nessuna riproduzione Spotify attiva al momento.",
+                "message": "No active Spotify playback at the moment.",
             }
         if resp.status_code != 200:
             raise RuntimeError(f"Spotify playback query failed ({resp.status_code}): {resp.text}")
