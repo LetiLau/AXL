@@ -809,6 +809,10 @@ class StreamManager:
                 "user_text": transcript,
                 "axl_text": "",
             })
+            await self.broadcast_ui({
+                "type": "STATE_CHANGE",
+                "state": "IDLE",
+            })
         else:
             logger.debug(f">>> [USER HEARD]: \"{transcript}\" <<<")
             await self.process_text_command(
@@ -923,7 +927,7 @@ class StreamManager:
 
                 # Speak the thinking phrase aloud if active client is listening
                 if self.tts and self.active_client and not self.stop_speech_requested and my_gen == self._command_generation:
-                    await self.speak_text(thinking_phrase, lang=lang)
+                    await self.speak_text(thinking_phrase, lang=lang, return_to_idle=False)
 
                 # If brain is still working after thinking phrase was spoken, maintain THINKING state on Visor
                 if not self.stop_speech_requested and my_gen == self._command_generation and not brain_task.done():
@@ -1040,10 +1044,15 @@ class StreamManager:
         # 5. Neural Text-To-Speech Synthesis & Streaming via WebSocket
         if vocal_reply and self.tts and self.active_client and not self.stop_speech_requested:
             await self.speak_text(vocal_reply, lang=lang)
+        elif not self.stop_speech_requested and my_gen == self._command_generation:
+            await self.broadcast_ui({
+                "type": "STATE_CHANGE",
+                "state": "IDLE",
+            })
 
         return vocal_reply
 
-    async def speak_text(self, text: str, lang: Optional[str] = None) -> bool:
+    async def speak_text(self, text: str, lang: Optional[str] = None, return_to_idle: bool = True) -> bool:
         """
         Synthesizes and streams a vocal response to the active client.
         Crucially maintains is_speaking = True and UI state = SPEAKING for the full
@@ -1106,7 +1115,7 @@ class StreamManager:
             return False
         finally:
             self.is_speaking = False
-            if not self.stop_speech_requested:
+            if return_to_idle and not self.stop_speech_requested:
                 await asyncio.sleep(0.15)
                 await self.broadcast_ui({
                     "type": "STATE_CHANGE",
@@ -1429,10 +1438,14 @@ async def audio_websocket_endpoint(websocket: WebSocket):
                         log_fn(
                             f"[PIPELINE] Reset to IDLE | Silence: {silence_time:.2f}s | Reason: {reason}"
                         )
-                        await stream_manager.broadcast_ui({
-                            "type": "STATE_CHANGE",
-                            "state": "IDLE",
-                        })
+                        # Only broadcast IDLE (and restore Spotify auto-duck) when no command was dispatched.
+                        # For 'silence_eos'/'timeout_guardrail', handle_completed_command/speak_text owns the
+                        # THINKING -> SPEAKING -> IDLE lifecycle so music stays ducked while A-X-L replies.
+                        if reason not in ("silence_eos", "timeout_guardrail"):
+                            await stream_manager.broadcast_ui({
+                                "type": "STATE_CHANGE",
+                                "state": "IDLE",
+                            })
 
     except WebSocketDisconnect:
         logger.info(f"Client disconnected cleanly: {client_host}")

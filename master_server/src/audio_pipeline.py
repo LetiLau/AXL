@@ -141,6 +141,7 @@ class AudioPipeline:
         self.total_samples_ingested = 0
         self.forced_listen = False
         self.forced_no_speech_timeout_sec = 5.0
+        self.post_wakeword_speech_frames = 0
 
     def reset(self) -> None:
         self._vad_residual.clear()
@@ -154,6 +155,7 @@ class AudioPipeline:
         self.command_start_sample = 0
         self.total_samples_ingested = 0
         self.forced_listen = False
+        self.post_wakeword_speech_frames = 0
 
     def force_listen(self) -> bool:
         """
@@ -168,6 +170,7 @@ class AudioPipeline:
         self.command_start_timestamp = now
         self.command_start_sample = max(0, self.total_samples_ingested - 3200)  # 200ms pre-roll
         self.last_speech_timestamp = 0.0
+        self.post_wakeword_speech_frames = 0
         self.wakeword.reset()
         return True
 
@@ -194,6 +197,8 @@ class AudioPipeline:
 
             if is_speech:
                 self.last_speech_timestamp = now
+                if self.state == self.STATE_COLLECTING_COMMAND:
+                    self.post_wakeword_speech_frames += 1
 
         # --- Stage 2: openWakeWord Streaming (1280 samples) ---
         while len(self._ww_residual) >= self._ww_window_bytes:
@@ -213,6 +218,7 @@ class AudioPipeline:
             if self.state == self.STATE_IDLE and ww_score >= self.wakeword.threshold:
                 self.state = self.STATE_COLLECTING_COMMAND
                 self.command_start_timestamp = now
+                self.post_wakeword_speech_frames = 0
                 # Include 1.5s pre-roll (24000 samples) to ensure the wake-word & onset are fully captured
                 self.command_start_sample = max(0, self.total_samples_ingested - 24000)
                 events.append({
@@ -248,25 +254,35 @@ class AudioPipeline:
             timeout_triggered = command_duration >= self.max_command_duration_sec
 
             if silence_triggered or timeout_triggered:
-                captured_samples = self.total_samples_ingested - self.command_start_sample
-                reason = "silence_eos" if silence_triggered else "timeout_guardrail"
+                # Reject false wake-word triggers (e.g. background music/noise) where no speech
+                # was detected by Silero VAD after the wake-word fired.
+                if silence_triggered and not self.forced_listen and self.post_wakeword_speech_frames < 3:
+                    events.append({
+                        "event": "SILENCE_RESET",
+                        "silence_sec": silence_duration,
+                        "reason": "false_wakeword_no_speech",
+                    })
+                else:
+                    captured_samples = self.total_samples_ingested - self.command_start_sample
+                    reason = "silence_eos" if silence_triggered else "timeout_guardrail"
 
-                events.append({
-                    "event": "COMMAND_COMPLETE",
-                    "start_sample": self.command_start_sample,
-                    "total_samples": captured_samples,
-                    "trigger_reason": reason,
-                    "command_duration_sec": command_duration,
-                })
+                    events.append({
+                        "event": "COMMAND_COMPLETE",
+                        "start_sample": self.command_start_sample,
+                        "total_samples": captured_samples,
+                        "trigger_reason": reason,
+                        "command_duration_sec": command_duration,
+                    })
 
-                events.append({
-                    "event": "SILENCE_RESET",
-                    "silence_sec": silence_duration,
-                    "reason": reason,
-                })
+                    events.append({
+                        "event": "SILENCE_RESET",
+                        "silence_sec": silence_duration,
+                        "reason": reason,
+                    })
 
                 self.state = self.STATE_IDLE
                 self.forced_listen = False
+                self.post_wakeword_speech_frames = 0
                 self.wakeword.reset()
 
         return events

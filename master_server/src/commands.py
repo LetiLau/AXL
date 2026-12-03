@@ -572,6 +572,131 @@ def get_weather(city: str = "", days: int = 2) -> str:
         return f"Errore nel recupero del meteo per '{target_city}': {exc}"
 
 
+def _european_aqi_label(aqi: Optional[float]) -> str:
+    """Maps European AQI index to a concise Italian qualitative label."""
+    if aqi is None:
+        return "non disponibile"
+    if aqi <= 20:
+        return "Buona"
+    if aqi <= 40:
+        return "Discreta"
+    if aqi <= 60:
+        return "Moderata"
+    if aqi <= 80:
+        return "Scarsa"
+    if aqi <= 100:
+        return "Molto scarsa"
+    return "Estremamente scarsa"
+
+
+def get_air_quality(city: str = "", days: int = 2) -> str:
+    """
+    Fetches live air quality and forecast (European AQI, PM2.5, PM10, NO2, O3) using Open-Meteo Air Quality API
+    (free, no API key required). Use this whenever the user asks about air quality, smog, pollution, PM2.5, PM10, or AQI.
+
+    Args:
+        city: City name requested by the user (e.g. 'Torino', 'Milano'). If empty, falls back to AXL_DEFAULT_CITY in .env.
+        days: Number of forecast days to include (1 for today, 2 for today + tomorrow, up to 5).
+    """
+    target_city = str(city or "").strip() or os.getenv("AXL_DEFAULT_CITY", "").strip()
+    if not target_city:
+        return (
+            "Non hai specificato la città e AXL_DEFAULT_CITY non è impostato in .env. "
+            "Chiedi ad esempio 'qualità dell'aria domani a Torino'."
+        )
+
+    forecast_days = max(1, min(int(days or 2), 5))
+    logger.info(f"[COMMAND: get_air_quality] City='{target_city}' | Days={forecast_days}")
+
+    try:
+        geo_resp = requests.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": target_city, "count": 5, "language": "it", "format": "json"},
+            timeout=5.0,
+        )
+        geo_resp.raise_for_status()
+        results = geo_resp.json().get("results") or []
+        if not results:
+            return f"Non ho trovato la località '{target_city}' su Open-Meteo."
+
+        loc = next((r for r in results if str(r.get("country_code", "")).upper() == "IT"), results[0])
+        lat, lon = loc["latitude"], loc["longitude"]
+        place_label = loc.get("name", target_city)
+        if loc.get("admin1"):
+            place_label = f"{place_label} ({loc['admin1']})"
+
+        aq_resp = requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone",
+                "hourly": "european_aqi,pm2_5,pm10",
+                "timezone": "auto",
+                "forecast_days": forecast_days,
+            },
+            timeout=6.0,
+        )
+        aq_resp.raise_for_status()
+        aq = aq_resp.json()
+
+        cur = aq.get("current") or {}
+        cur_aqi = cur.get("european_aqi")
+        cur_pm25 = cur.get("pm2_5")
+        cur_pm10 = cur.get("pm10")
+        cur_no2 = cur.get("nitrogen_dioxide")
+        cur_o3 = cur.get("ozone")
+
+        summary = (
+            f"Qualità dell'aria attuale a {place_label}: {_european_aqi_label(cur_aqi)} "
+            f"(Indice Europeo AQI: {cur_aqi}, PM2.5: {cur_pm25} µg/m³, PM10: {cur_pm10} µg/m³"
+        )
+        if cur_no2 is not None:
+            summary += f", NO2: {cur_no2} µg/m³"
+        if cur_o3 is not None:
+            summary += f", Ozono: {cur_o3} µg/m³"
+        summary += ")."
+
+        hourly = aq.get("hourly") or {}
+        times = hourly.get("time") or []
+        h_aqi = hourly.get("european_aqi") or []
+        h_pm25 = hourly.get("pm2_5") or []
+        h_pm10 = hourly.get("pm10") or []
+
+        by_day: Dict[str, Dict[str, List[float]]] = {}
+        for idx, ts in enumerate(times):
+            day_key = str(ts)[:10]
+            bucket = by_day.setdefault(day_key, {"aqi": [], "pm25": [], "pm10": []})
+            if idx < len(h_aqi) and h_aqi[idx] is not None:
+                bucket["aqi"].append(float(h_aqi[idx]))
+            if idx < len(h_pm25) and h_pm25[idx] is not None:
+                bucket["pm25"].append(float(h_pm25[idx]))
+            if idx < len(h_pm10) and h_pm10[idx] is not None:
+                bucket["pm10"].append(float(h_pm10[idx]))
+
+        day_parts: List[str] = []
+        for d_idx, day_key in enumerate(sorted(by_day.keys())[:forecast_days]):
+            bucket = by_day[day_key]
+            day_label = "Oggi" if d_idx == 0 else ("Domani" if d_idx == 1 else day_key)
+            if not bucket["aqi"]:
+                continue
+            avg_aqi = round(sum(bucket["aqi"]) / len(bucket["aqi"]))
+            max_aqi = round(max(bucket["aqi"]))
+            avg_pm25 = round(sum(bucket["pm25"]) / len(bucket["pm25"]), 1) if bucket["pm25"] else "?"
+            avg_pm10 = round(sum(bucket["pm10"]) / len(bucket["pm10"]), 1) if bucket["pm10"] else "?"
+            day_parts.append(
+                f"{day_label}: {_european_aqi_label(avg_aqi)} (AQI medio {avg_aqi}, picco {max_aqi}, "
+                f"PM2.5 medio {avg_pm25} µg/m³, PM10 medio {avg_pm10} µg/m³)"
+            )
+
+        if day_parts:
+            summary += " Previsioni giornaliere: " + " | ".join(day_parts) + "."
+        return summary
+    except Exception as exc:
+        logger.warning(f"[get_air_quality] Open-Meteo error for '{target_city}': {exc}")
+        return f"Errore nel recupero della qualità dell'aria per '{target_city}': {exc}"
+
+
 def _fallback_free_web_search(query: str) -> Optional[str]:
     """
     Free no-key fallback search when Gemini Google Search grounding hits 429 / Free-Tier limit: 0.
@@ -2378,6 +2503,7 @@ REGISTERED_TOOLS: List[Callable[..., Any]] = [
     list_music_devices,
     get_now_playing,
     get_weather,
+    get_air_quality,
     web_search,
     execute_slave_command,
     set_security_mode,
