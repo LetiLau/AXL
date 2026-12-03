@@ -1041,8 +1041,20 @@ class StreamManager:
             "axl_text": vocal_reply,
         })
 
+        # Skip vocal TTS when toggling mute/unmute (UI + logs only, silent audio)
+        fast_type = fast_path_result.get("type") if fast_path_result else None
+        is_silent_mute_toggle = fast_type in ("set_mute", "set_unmute") or (
+            can_mute and (mute_triggered or unmute_triggered)
+        )
+
         # 5. Neural Text-To-Speech Synthesis & Streaming via WebSocket
-        if vocal_reply and self.tts and self.active_client and not self.stop_speech_requested:
+        if (
+            vocal_reply
+            and not is_silent_mute_toggle
+            and self.tts
+            and self.active_client
+            and not self.stop_speech_requested
+        ):
             await self.speak_text(vocal_reply, lang=lang)
         elif not self.stop_speech_requested and my_gen == self._command_generation:
             await self.broadcast_ui({
@@ -1513,7 +1525,7 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                     logger.info(f"[MUTE CONTROLLER] Mute state updated via UI: {stream_manager.is_muted}")
                     await stream_manager.broadcast_ui({"type": "MUTE_STATE", "muted": stream_manager.is_muted})
 
-                    # Vocal confirmation for UI button click (consistent with voice & terminal commands)
+                    # Silent confirmation for UI button click (UI transcript + log only, no TTS audio)
                     if stream_manager.is_muted:
                         mute_reply = f"{get_random_dog_sound()} Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore."
                         user_label = "[Pulsante Muto premuto]"
@@ -1521,13 +1533,12 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                         mute_reply = f"{get_random_dog_sound()} Microfono riattivato. Sono di nuovo in ascolto."
                         user_label = "[Pulsante Muto rilasciato]"
 
+                    logger.info(f"[MUTE CONTROLLER] {mute_reply}")
                     await stream_manager.broadcast_ui({
                         "type": "TRANSCRIPT",
                         "user_text": user_label,
                         "axl_text": mute_reply,
                     })
-                    if stream_manager.tts and stream_manager.active_client:
-                        asyncio.create_task(stream_manager.speak_text(mute_reply))
                 elif mtype == "STOP_SPEECH":
                     logger.info("[STOP BUTTON] User requested immediate vocal/command abort.")
                     stream_manager.stop_speech_requested = True

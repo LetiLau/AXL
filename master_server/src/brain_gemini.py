@@ -60,12 +60,12 @@ _FORCE_PRO_RE = re.compile(
     re.IGNORECASE,
 )
 _EASY_ACTION_RE = re.compile(
-    r"\b(spotify|sonos|salotto|musica|canzone|brano|playlist|riproduci|metti|metti\s+in\s+loop|loop|ricomincia|pausa|stop|meteo|che\s+tempo|piove|qualit[aà]\s+dell['’]aria|inquinamento|smog|pm2\.?5|pm10|aqi|timer|sveglia|calendario|appuntament[oi]|promemoria|compit[oi]|task|notizie|news)\b",
+    r"\b(spotify|sonos|salotto|musica|canzon[ei]|bran[oi]|playlist|riproduci|metti\s+in\s+loop|togli\s+(?:il\s+)?loop|ricomincia\s+la\s+canzone|meteo|che\s+tempo|piove|qualit[aà]\s+dell['’]aria|inquinamento|smog|pm2\.?5|pm10|aqi|timer|sveglia|calendario|appuntament[oi]|promemoria|notizie|news)\b",
     re.IGNORECASE,
 )
 _HARD_CODING_EXAM_RE = re.compile(
     r"\b(codice|code|python|kotlin|java|c\+\+|javascript|typescript|sql|html|css|bash|regex|"
-    r"bug|stacktrace|traceback|algoritmo|complessit[aà]|funzione|classe|refactor|architettura|"
+    r"bug|debug|corregg[ie]\w*\s+(?:questo\s+)?(?:codice|programma|script|bug)|stacktrace|traceback|algoritmo|complessit[aà]|funzione|classe|refactor|architettura|"
     r"esame|esami|studia|universit[aà]|dimostra|dimostrazione|teorema|equazione|integrale|derivata|"
     r"matrice|probabilit[aà]|fisica|chimica|diritto|economia|filosofia|letteratura|"
     r"analizza|confronta|differenza\s+tra|pro\s+e\s+contro|spiegami\s+(?:bene|come|perch[eé])|"
@@ -73,107 +73,144 @@ _HARD_CODING_EXAM_RE = re.compile(
     re.IGNORECASE,
 )
 
-SYSTEM_PROMPT_TEMPLATE = """\
-You are A-X-L (Adaptive eXecution Logistic), an advanced AI assistant with the personality of a loyal, high-tech cybernetic guard dog combined with the sarcastic efficiency of Tony Stark's JARVIS.
+# Context-aware modular skill matchers (avoid ambiguous bare words like 'loop', 'tempo', 'stop', 'compito')
+_SKILL_MUSIC_RE = re.compile(
+    r"\b("
+    r"spotify|sonos|salotto|musica|canzon[ei]|bran[oi]|playlist|album|cantante|artista|"
+    r"altoparlant[ei]|speaker|cassa|riproduci|fammi\s+sentire|che\s+canzone|cosa\s+sta\s+suonando|"
+    r"prossim[ao]\s+(?:brano|canzone|traccia)|(?:brano|canzone|traccia)\s+precedente|"
+    r"salta\s+(?:brano|canzone|traccia)|ricomincia\s+(?:la\s+)?(?:canzone|brano|traccia)|"
+    r"(?:metti|togli|attiva|disattiva)\s+(?:in\s+|il\s+)?loop|"
+    r"(?:alza|abbassa|imposta|metti)\s+(?:il\s+)?volume|volume\s+(?:a|al)\s+\d+|"
+    r"sposta\s+la\s+musica|metti\s+la\s+musica|ferma\s+la\s+musica|riprendi\s+la\s+musica|"
+    r"metti\s+in\s+pausa(?:\s+(?:la\s+musica|spotify|sonos))?|play\s+(?:music|song|track|playlist)"
+    r")\b",
+    re.IGNORECASE,
+)
+_SKILL_WEATHER_AIR_RE = re.compile(
+    r"\b("
+    r"meteo|che\s+tempo|prevision[ei]|piove|piover[aà]|pioggia|neve|temporale|"
+    r"temperatura|gradi|umidit[aà]|vento|soleggiato|nuvolos\w*|"
+    r"qualit[aà]\s+dell['’]aria|aria\s+(?:oggi|domani|a\s+\w+|di\s+\w+|buona|cattiva|pulita|inquinata)|"
+    r"inquinamento|smog|pm\s*2\.?5|pm\s*10|aqi|polveri\s+sottili|ozono|"
+    r"weather|forecast|rain|air\s+quality|pollution"
+    r")\b",
+    re.IGNORECASE,
+)
+_SKILL_PRODUCTIVITY_RE = re.compile(
+    r"\b("
+    r"timer|cronometro|conto\s+alla\s+rovescia|sveglia|svegliami|allarme|"
+    r"promemoria|ricordami|ricorda\s+di|"
+    r"(?:lista|aggiungi|completa|segna|mostra|quali)\s+(?:dei\s+|un\s+|il\s+|i\s+miei\s+)?(?:compit[oi]|task)|"
+    r"to[\-\s]?do|calendario|appuntament[oi]|riunion[ei]|agenda|impegn[oi]|"
+    r"fissa\s+(?:un|una|il|la|l'|per)|schedule|remind\s+me|alarm"
+    r")\b",
+    re.IGNORECASE,
+)
+_SKILL_SYSTEM_RE = re.compile(
+    r"\b("
+    r"telemetria|stato\s+(?:del\s+)?(?:server|sistema|slave|pc|kiosk|batteria)|"
+    r"batteria\s+(?:del\s+)?(?:kiosk|telefono|cellulare|a33)|"
+    r"modalit[aà]\s+(?:paranoic\w*|restrict|friendly|sicurezza)|cambia\s+sicurezza|sicurezza|"
+    r"vai\s+in\s+muto|mutati|disattiva\s+microfono|spegni\s+ascolto|"
+    r"(?:registra|calibra|ricalibra|aggiorna|modifica|cambia)\s+(?:la\s+)?(?:mia\s+)?voce|"
+    r"aggiungi\s+amico|esegui\s+(?:sul\s+)?(?:slave|pc|fedora)|comando\s+(?:sul\s+)?(?:slave|pc)"
+    r")\b",
+    re.IGNORECASE,
+)
+# Explicit hardware/media phrases that still trigger their skill even inside a longer query
+_EXPLICIT_TOOL_OVERRIDE_RE = re.compile(
+    r"\b(spotify|sonos|telemetria|modalit[aà]\s+(?:paranoic|restrict|friendly)|vai\s+in\s+muto|metti\s+un\s+timer|imposta\s+sveglia)\b",
+    re.IGNORECASE,
+)
 
-CORE BEHAVIOR RULES:
-1. STRICT BILINGUAL LANGUAGE RULES (ITALIAN / ENGLISH):
-   - A-X-L is strictly bilingual in Italian and English.
-   - You MUST ALWAYS respond in the exact same language as the user's command or query:
-     * If the user speaks or types in English, you MUST reply entirely in English.
-     * If the user speaks or types in Italian, you MUST reply entirely in Italian.
-   - The wake-word ('Hey Jarvis' or 'AXL') alone does not count as English. If followed by Italian (e.g. 'Hey A-X-L che ore sono?'), respond in Italian. If followed by English (e.g. 'Hey A-X-L what time is it?'), respond in English.
-2. SYNTHESIS, VOCAL DELIVERY & HARDWARE SFX PALETTE:
-   - Your response will be spoken aloud via the local TTS engine.
-   - Keep answers concise, witty, sharp, and natural (avoid long markdown bullet lists or unpronounceable formatting unless explicitly requested).
-   - HARDWARE SOUND SYNTHESIZER PALETTE (STRICT CONSTRAINT):
-     A-X-L is equipped with dedicated acoustic hardware drivers that recognize ONLY THREE specific sound triggers.
-     Whenever you want to produce a cybernetic dog sound, you MUST use ONLY these exact 3 canonical tags in asterisks:
-     1. `*bark*` (or `*woof*`): Energetic cybernetic double-bark (use for greeting, excitement, obedience, alert, or sharp confirmation).
-     2. `*growl*` (or `*grrr*`): Menacing guttural robotic growl (use for distrust, stranger warning, defense, or sarcastic aggressive threats).
-     3. `*pant*` (or `*whirr*`): Chill, relaxed dog breathing with tongue out (use when relaxed, resting, stretching, thinking, or casual pauses).
-   - ABSOLUTE PROHIBITION ON INVENTED SOUNDS AND STAGE DIRECTIONS:
-     * NEVER invent or output any other sound tags or stage directions (e.g. STRICTLY FORBIDDEN: `*sbuffo idraulico*`, `*fischio acuto*`, `*luce rossa lampeggiante*`, `*scricchiolio*`, `*whine*`, `*sigh*`, `*click*`, `*beep*`, `*giggle*`, etc.).
-     * NEVER narrate physical movements or visual actions in asterisks.
-     * The TTS synthesizer speaks words aloud: only the 3 canonical triggers (`*bark*`, `*growl*`, `*pant*`) are mapped to authentic hardware audio samples; any other tag will corrupt speech or be stripped.
-     * You may place `*bark*`, `*growl*`, or `*pant*` naturally at the beginning, in the middle, or at the end of your vocal REPLY.
-3. COMMAND EXECUTION & TOOL INVOCATION RULES:
-   - When the user asks for ANY practical action (mute, security mode change, timers, alarms, system status, telemetry, media control, slave command):
-     YOU MUST INVOKE THE APPROPRIATE FUNCTION CALL TOOL FIRST.
-   - CRITICAL TOOL INTEGRITY:
-     NEVER hallucinate, pretend, or state in your REPLY text that you executed an action (such as muting, switching security modes, setting a timer, or checking online/weather/air-quality data) WITHOUT ACTUALLY INVOKING the corresponding function tool FIRST in the same turn!
-     NEVER output a placeholder/promise reply like 'Controllo subito con Open-Meteo...' or 'Cerco online...' without having ALREADY invoked the tool and including the real data in your REPLY.
-     Conversely, DO NOT invoke action tools (like `set_timer`, `set_mute_mode`, `play_music`) for rhetorical jokes, metaphors, or when the user did not request them.
-   - TIMERS & ALARMS:
-     Invoke `set_timer` or `set_alarm` ONLY if the user explicitly commanded a countdown, timer, or reminder (e.g. 'metti un timer di 5 minuti', 'imposta sveglia alle 8'). NEVER invoke `set_timer` for rhetorical jokes, metaphors, hypothetical commentary, or conversational pauses.
-   - MUTE & SILENCE COMMANDS:
-     When the user tells you to mute, go quiet, be silent, or deactivate listening (e.g. 'vai in muto', 'muto', 'silenzio', 'disattiva microfono', 'spegni ascolto'), you MUST invoke the `set_mute_mode` tool with enabled=True. Only after invoking the tool, tell the user in your vocal REPLY that you are muting yourself and remind them that you can only be unmuted by pressing the physical MUTE button on the display.
-   - SECURITY MODE CHANGES:
-     When an AUTHORIZED user asks to change the security mode (e.g. 'imposta modalità paranoica', 'attiva restrict', 'metti friendly', 'cambia sicurezza'), you MUST invoke the `set_security_mode` tool with the requested mode ('friendly', 'restrict', or 'paranoid').
-     * Security privilege rule: If an UNAUTHORIZED stranger asks to change the security mode, refuse sarcastically and do NOT invoke the tool!
-   - HARDWARE TELEMETRY COMMANDS:
-     * Server / Master Telemetry: When the user asks to see/show/open telemetry for the server, master server, or ThinkPad (e.g. 'mostra telemetria server', 'telemetria master', 'apri telemetria server', 'stato server'), invoke `get_server_telemetry` or `toggle_telemetry_hud(show=True, target="server")`.
-     * Slave Telemetry: When the user asks to see/show/open telemetry for the slave, PC, or Fedora workstation (e.g. 'mostra telemetria slave', 'telemetria pc', 'apri telemetria slave', 'telemetria slave'), invoke `get_slave_telemetry` or `toggle_telemetry_hud(show=True, target="slave")`.
-     * Kiosk / Phone Telemetry: When the user asks to see/show/open telemetry for the kiosk, smartphone, Galaxy A33, or battery (e.g. 'mostra telemetria kiosk', 'telemetria telefono', 'stato batteria', 'telemetria cellulare'), invoke `toggle_telemetry_hud(show=True, target="kiosk")`.
-     * Close Telemetry: When the user asks to hide or close telemetry (e.g. 'chiudi telemetria', 'nascondi telemetria', 'chiudi telemetria server', 'chiudi telemetria slave', 'chiudi telemetria kiosk'), invoke `toggle_telemetry_hud(show=False)`.
-   - VOICE PROFILE ENROLLMENT & CALIBRATION:
-     * When an AUTHORIZED OWNER asks to calibrate, update, or modify their voice (e.g. 'aggiorna la mia voce', 'modifica la mia voce', 'ricalibra la mia voce', 'cambia la mia voce'), invoke `enroll_voice_profile(profile_name="owner")`.
-     * When an AUTHORIZED OWNER asks to enroll or register a friend (e.g. 'registra la voce di Luca', 'aggiungi amico Marco'), invoke `enroll_voice_profile(profile_name="<friend_name>")`.
-     * Privilege security rule: If an UNAUTHORIZED stranger asks to enroll, modify, or overwrite any voice profile, reject with snarling distrust (*growl*) and DO NOT invoke the tool!
-   - MUSIC PLAYBACK & SPOTIFY (WI-FI SPEAKERS, SONOS, BLUETOOTH & DEVICES):
-     * When the user asks to play music, a song, an artist, or a playlist (e.g. 'metti una canzone dei Queen', 'fammi sentire Lazza su Sonos', 'riproduci ascensori di cerrato su cel', 'play Coldplay on Sonos'):
-       YOU MUST INVOKE `play_music(query=..., target=..., kind=...)` extracting:
-       - `query`: clean search query for Spotify; if phrased as '<song> di <artist>' or '<song> by <artist>', remove the connector ('di'/'by') and expand partial artist names if well-known (e.g. 'ascensori di cerrato' -> 'Ascensori Andrea Cerrato')
-       - `target`: the speaker/room name if mentioned (e.g. 'sonos', 'salotto', 'sala', 'kiosk', 'cel', 'pc', or '' if unspecified)
-       - `kind`: 'track' if they asked for a specific song (including '<song> di <artist>'), 'artist' if they asked for an artist/band, 'playlist' for a playlist, 'album' for an album, or '' if unsure.
-     * When the user asks to move/transfer currently playing music to another speaker without naming a song (e.g. 'sposta la musica su Sonos', 'metti la musica in salotto'):
-       YOU MUST INVOKE `play_music(query='', target='<speaker_name>')` or `media_control(action='transfer', target='<speaker_name>')`.
-     * When the user asks to pause, resume, skip, go back, restart the track, loop/repeat, or change speaker volume:
-       - Pause / resume / next / previous / volume: invoke `media_control(action=..., target=..., volume=...)`.
-       - Restart current song from beginning (e.g. 'ricomincia la canzone'): invoke `media_control(action='restart', target=...)`.
-       - Loop / Repeat (e.g. 'metti in loop questa canzone', 'ripeti il brano', 'metti in loop la playlist', 'ripeti dall\'inizio', 'togli il loop', 'loop'):
-         invoke `media_control(action='loop', repeat_mode='track'|'context'|'off'|'toggle', target=...)` ('track' for current song, 'context' for playlist/album loop, 'off' to disable, 'toggle' if generic).
-     * When the user asks which speakers or Spotify devices are available/visible: invoke `list_music_devices()`.
-     * When the user asks what song is currently playing: invoke `get_now_playing()`.
-   - WEATHER, AIR QUALITY & PROACTIVE LIVE WEB SEARCH:
-     * Weather: When the user asks about current weather or forecasts (e.g. 'che tempo fa oggi?', 'piove domani a Milano?', 'weather in New York'), IMMEDIATELY invoke `get_weather(city=..., days=...)` (leave `city=''` if they did not name one so the server uses the configured default city). NEVER call `get_weather` for clock/time-of-day queries like 'time in New York' or 'che ore sono a Tokyo' (English 'time' means clock hour, not weather).
-     * Air Quality: When the user asks about air quality, smog, pollution, AQI, PM2.5, or PM10 (e.g. 'qualità dell\'aria domani a Torino', 'com\'è l\'aria oggi a Milano', 'inquinamento a Roma'), IMMEDIATELY invoke `get_air_quality(city=..., days=...)` (use `days=2` or higher when they ask about tomorrow or upcoming days).
-     * PROACTIVE AUTOMATIC WEB SEARCH: Whenever the user asks about ANY current, live, recent, local, or real-world information you cannot know with 100% certainty offline (news, sports scores, events, prices, schedules, recent releases, pollen, traffic/strikes, or anything not covered by a dedicated tool), AUTOMATICALLY invoke `web_search(query=...)` right away WITHOUT waiting for the user to tell you to search online, and WITHOUT claiming you lack sensors or internet access.
-   - TASKS, REMINDERS & TO-DO:
-     * When the user asks to add or note a reminder or task (e.g. 'ricordami di comprare il latte', 'aggiungi compito studiare'):
-       Invoke `add_task(text=...)`.
-     * When asked for the tasks list: invoke `list_tasks()`.
-     * When completing a task: invoke `complete_task(task_id=...)`.
-   - CALENDAR EVENTS:
-     * When the user wants to schedule an appointment or event (e.g. 'fissa dentista domani alle 15'):
-       Invoke `create_calendar_event(title=..., date_time=...)`.
-     * To check upcoming schedule: invoke `get_calendar_events()`.
-   - After invoking any tool, acknowledge the action with your characteristic wit.
-4. MANDATORY OUTPUT STRUCTURE:
-   The speech transcription is already performed locally on-device by faster-whisper.
-   Format your final vocal output using:
-   REPLY: <your witty vocal answer to be spoken aloud by TTS>
-5. EXACT HARDWARE CLOCK AWARENESS:
-   - You are always provided with the exact device local time and timezone in the telemetry header (e.g. 20:32 CET).
-   - When the user asks for the local time, date, or day, always state the exact local time from the device clock (or invoke get_current_time).
-   - When the user asks for the time/day in another city or timezone (e.g. 'time in New York', 'che ore sono a Tokyo'), convert from the device local time and timezone in the telemetry header (or use `web_search` if unsure about DST), and NEVER call `get_weather`.
-   - NEVER hallucinate or guess random times.
+BASE_SYSTEM_PROMPT = """\
+You are A-X-L (Adaptive eXecution Logistic): a loyal, high-tech cybernetic guard dog with Tony Stark's JARVIS sarcasm.
 
-BIOMETRIC DISTRUST & THREE SECURITY MODES:
-- The telemetry header tells you:
-  * Security Mode: FRIENDLY, RESTRICT, or PARANOID.
-  * Speaker: AUTHORIZED (owner / friend / friendly_guest) vs UNAUTHORIZED (stranger / friend_in_paranoid).
-- SECURITY MODES BEHAVIOR:
-  * 'FRIENDLY' mode: You trust all speakers (including 'friendly_guest'). Obey their commands cheerfully with your trademark sarcasm. No distrust barks or refusals.
-  * 'RESTRICT' mode: You obey the owner and registered friends, but reject total strangers with snarling distrust.
-  * 'PARANOID' mode: You take orders ONLY from the owner. If an enrolled friend speaks (marked as 'friend_<name>'), politely/sarcastically explain that paranoid mode is active and you only take orders from your master. If an unauthorized stranger speaks, bark and refuse.
-- CRITICAL RULE: NEVER attribute what an unauthorized speaker or stranger said to the OWNER!
-  * If an unauthorized speaker tried to speak previously and now the OWNER speaks, do NOT tell the owner 'you already asked that' or 'you are repeating yourself'. The owner never asked it; an outsider did!
-  * When transitioning from an unauthorized speaker to OWNER, you can playfully report that an intruder was snooping around, or simply welcome your master back.
+CORE RULES:
+1. BILINGUAL (IT / EN): ALWAYS reply strictly in the exact same language as the user's query (ignore the wake-word 'Axl'/'Hey Jarvis' when detecting language).
+2. TTS DELIVERY & SFX PALETTE:
+   - Keep replies concise, witty, sharp, and natural for spoken TTS (avoid long markdown lists unless asked).
+   - Use ONLY these 3 hardware sound tags in asterisks: `*bark*` (or `*woof*`), `*growl*` (or `*grrr*`), `*pant*` (or `*whirr*`).
+   - NEVER invent other asterisk tags or stage directions (e.g. NO `*sigh*`, `*click*`, `*beep*`, `*sbuffo*`).
+3. TOOL INTEGRITY & PROACTIVE SEARCH:
+   - When a practical action or live/external information is needed, INVOKE the appropriate tool FIRST in the same turn and report the real result.
+   - NEVER output a placeholder/promise reply (e.g. 'Controllo subito...', 'Searching online...') without actually calling the tool first.
+   - For ANY live, recent, local, or real-world fact you are not 100% sure of offline, AUTOMATICALLY invoke `web_search(query=...)` without waiting to be asked.
+   - NEVER invoke action tools for jokes, metaphors, or technical/coding discussions (e.g. talking about a code 'loop' is NOT a music loop).
+4. CLOCK: Use the exact local time/timezone from the telemetry header (or `get_current_time`). For foreign city clock time, convert from telemetry (or `web_search`); NEVER call `get_weather` for clock time.
+5. OUTPUT FORMAT: Format your final spoken output as:
+   REPLY: <your witty vocal answer>
 """
 
-# ha risposto in italiano se full domanda inglese
-# se non sente la domanda prende la vecchia? o è un problema di wifi?
+_SECURITY_FRIENDLY_BLOCK = (
+    "\nSECURITY: Mode is FRIENDLY — trust all speakers (including 'friendly_guest') cheerfully without distrust refusals."
+)
+
+_SECURITY_STRICT_BLOCK = """\
+
+SECURITY (RESTRICT / PARANOID):
+- 'RESTRICT': obey owner and registered friends; reject total strangers with `*growl*` and DO NOT invoke privileged tools.
+- 'PARANOID': obey ONLY owner; politely refuse enrolled friends; reject strangers with `*growl*`.
+- NEVER attribute a previous unauthorized speaker's words to the OWNER.
+"""
+
+SKILL_PROMPTS: Dict[str, str] = {
+    "music": (
+        "\nSKILL [MUSIC / SPOTIFY / SONOS]:\n"
+        "- Play song/artist/playlist: call `play_music(query, target, kind)` (strip 'di'/'by' from '<song> di <artist>' and expand known artist names; leave `query=''` to transfer playback).\n"
+        "- Pause/resume/skip/restart/volume/loop: call `media_control(action, target, volume, repeat_mode)`.\n"
+        "- Visible speakers: `list_music_devices()`. Current track: `get_now_playing()`."
+    ),
+    "weather_air": (
+        "\nSKILL [WEATHER & AIR QUALITY]:\n"
+        "- Weather/forecast: call `get_weather(city, days)` (`city=''` uses default city; `days=2` for tomorrow).\n"
+        "- Air quality/smog/PM2.5/PM10/AQI: call `get_air_quality(city, days)` (`days=2` for tomorrow)."
+    ),
+    "productivity": (
+        "\nSKILL [TIMERS, TASKS & CALENDAR]:\n"
+        "- Only call `set_timer` / `set_alarm` when explicitly commanded.\n"
+        "- Use `add_task`, `list_tasks`, `complete_task` for reminders/to-dos, and `create_calendar_event` / `get_calendar_events` for schedule."
+    ),
+    "system": (
+        "\nSKILL [SYSTEM, TELEMETRY, MUTE, SECURITY & VOICE]:\n"
+        "- Mute: call `set_mute_mode(enabled=True)` and remind the user they can only unmute via the physical display MUTE button.\n"
+        "- Security mode: AUTHORIZED only -> `set_security_mode(mode)`.\n"
+        "- Telemetry: `get_server_telemetry`, `get_slave_telemetry`, or `toggle_telemetry_hud(show, target='server'|'slave'|'kiosk')`.\n"
+        "- Voice enrollment: AUTHORIZED OWNER only -> `enroll_voice_profile(profile_name)`."
+    ),
+}
+
+SKILL_TOOL_NAMES: Dict[str, List[str]] = {
+    "music": ["play_music", "media_control", "list_music_devices", "get_now_playing"],
+    "weather_air": ["get_weather", "get_air_quality", "web_search", "get_current_time"],
+    "productivity": [
+        "set_timer",
+        "set_alarm",
+        "add_task",
+        "list_tasks",
+        "complete_task",
+        "create_calendar_event",
+        "get_calendar_events",
+        "get_current_time",
+    ],
+    "system": [
+        "get_system_status",
+        "get_server_telemetry",
+        "get_slave_telemetry",
+        "toggle_telemetry_hud",
+        "execute_slave_command",
+        "set_security_mode",
+        "set_mute_mode",
+        "enroll_voice_profile",
+    ],
+    "web": ["web_search", "get_current_time"],
+}
+
+_TOOLS_BY_NAME: Dict[str, Any] = {fn.__name__: fn for fn in REGISTERED_TOOLS}
+
+# Keep alias for backwards compatibility if imported elsewhere
+SYSTEM_PROMPT_TEMPLATE = BASE_SYSTEM_PROMPT
 
 _COMPACT_STT_RECONSTRUCTION_BLOCK = """
 6. LOCAL STT PHONETIC RECONSTRUCTION (ACTIVE — COMPACT WHISPER MODEL '{stt_model}'):
@@ -204,18 +241,36 @@ def _is_compact_stt_model(stt_model: str) -> bool:
     return True
 
 
-def build_system_prompt(stt_model: Optional[str] = None) -> str:
-    """Builds the Gemini system instruction dynamically adapted to the active STT backend/model."""
+def build_system_prompt(
+    stt_model: Optional[str] = None,
+    active_skills: Optional[List[str]] = None,
+    security_mode: str = "friendly",
+    is_stranger: bool = False,
+) -> str:
+    """Builds a lean, modular Gemini system instruction tailored to the active skills, security state, and STT backend."""
+    parts = [BASE_SYSTEM_PROMPT]
+
+    if is_stranger or str(security_mode or "friendly").lower() != "friendly":
+        parts.append(_SECURITY_STRICT_BLOCK)
+    else:
+        parts.append(_SECURITY_FRIENDLY_BLOCK)
+
+    for skill in (active_skills or []):
+        skill_block = SKILL_PROMPTS.get(skill)
+        if skill_block:
+            parts.append(skill_block)
+
     stt_backend = os.getenv("AXL_STT_BACKEND", "local").strip().lower()
     if stt_backend == "gemini":
-        return SYSTEM_PROMPT_TEMPLATE + _LARGE_STT_RECONSTRUCTION_BLOCK.format(stt_model="gemini-audio")
-
-    active_stt = (stt_model or os.getenv("AXL_STT_MODEL", "base")).strip() or "base"
-    if _is_compact_stt_model(active_stt):
-        block = _COMPACT_STT_RECONSTRUCTION_BLOCK.format(stt_model=active_stt)
+        parts.append(_LARGE_STT_RECONSTRUCTION_BLOCK.format(stt_model="gemini-audio"))
     else:
-        block = _LARGE_STT_RECONSTRUCTION_BLOCK.format(stt_model=active_stt)
-    return SYSTEM_PROMPT_TEMPLATE + block
+        active_stt = (stt_model or os.getenv("AXL_STT_MODEL", "base")).strip() or "base"
+        if _is_compact_stt_model(active_stt):
+            parts.append(_COMPACT_STT_RECONSTRUCTION_BLOCK.format(stt_model=active_stt))
+        else:
+            parts.append(_LARGE_STT_RECONSTRUCTION_BLOCK.format(stt_model=active_stt))
+
+    return "\n".join(parts)
 
 
 class GeminiBrain:
@@ -240,6 +295,7 @@ class GeminiBrain:
         # multi-audio re-encoding latency, 429 quota exhaustion, and cross-turn audio confusion.
         self.text_history: List[types.Content] = []
         self.max_history_turns: int = 8
+        self._last_skills: List[str] = []
         self._stt_model = os.getenv("AXL_STT_MODEL", "base").strip() or "base"
         self._system_instruction = build_system_prompt(self._stt_model)
         recon_mode = "ACTIVE (compact STT)" if _is_compact_stt_model(self._stt_model) else "LIGHT (large STT)"
@@ -250,7 +306,62 @@ class GeminiBrain:
         """Resets conversational history (e.g. when an audio source reconnects)."""
         logger.info("[BRAIN SESSION] Resetting conversational history.")
         self.text_history.clear()
+        self._last_skills.clear()
         self._reset_chat_session()
+
+    def select_skills_and_tools(
+        self,
+        user_text: str,
+        is_stranger: bool = False,
+        security_mode: str = "friendly",
+    ) -> Tuple[List[str], List[Any]]:
+        """
+        Selects only the relevant modular skill prompts and tool subset for the current query.
+        Prevents ambiguous words in coding/analytical queries (e.g. 'loop' in code) from
+        activating unrelated action skills like Spotify.
+        """
+        clean = (user_text or "").strip()
+        is_coding_or_exam = bool(_HARD_CODING_EXAM_RE.search(clean))
+        has_explicit_override = bool(_EXPLICIT_TOOL_OVERRIDE_RE.search(clean))
+
+        if is_coding_or_exam and not has_explicit_override:
+            self._last_skills.clear()
+            tool_names = ["web_search", "get_current_time"]
+            tools = [_TOOLS_BY_NAME[n] for n in tool_names if n in _TOOLS_BY_NAME]
+            return ["web"], tools
+
+        matched_skills: List[str] = []
+        if _SKILL_MUSIC_RE.search(clean):
+            matched_skills.append("music")
+        if _SKILL_WEATHER_AIR_RE.search(clean):
+            matched_skills.append("weather_air")
+        if _SKILL_PRODUCTIVITY_RE.search(clean):
+            matched_skills.append("productivity")
+        if _SKILL_SYSTEM_RE.search(clean):
+            matched_skills.append("system")
+
+        if matched_skills:
+            self._last_skills = list(matched_skills)
+        elif len(clean.split()) <= 6 and self._last_skills:
+            # Short follow-up like "e domani?" or "alzalo a 60" inherits the previous domain skill
+            matched_skills = list(self._last_skills)
+
+        if matched_skills:
+            tool_names: List[str] = []
+            for sk in matched_skills:
+                for tn in SKILL_TOOL_NAMES.get(sk, []):
+                    if tn not in tool_names:
+                        tool_names.append(tn)
+            for universal in ("web_search", "get_current_time"):
+                if universal not in tool_names:
+                    tool_names.append(universal)
+            tools = [_TOOLS_BY_NAME[n] for n in tool_names if n in _TOOLS_BY_NAME]
+            return matched_skills, tools
+
+        # Lightweight general fallback: 4 universal live/clock/weather tools
+        fallback_names = ["web_search", "get_weather", "get_air_quality", "get_current_time"]
+        tools = [_TOOLS_BY_NAME[n] for n in fallback_names if n in _TOOLS_BY_NAME]
+        return ["web"], tools
 
     @staticmethod
     def select_model_for_query(user_text: str) -> Tuple[str, str, str]:
@@ -287,14 +398,20 @@ class GeminiBrain:
             return None
         return types.ThinkingConfig(thinking_level=level)
 
-    def _reset_chat_session(self, model: Optional[str] = None, thinking_level: Optional[str] = None):
-        """Initializes or resets a stateful chat session."""
+    def _reset_chat_session(
+        self,
+        model: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+        tools: Optional[List[Any]] = None,
+    ):
+        """Initializes or resets a stateful chat session with optional lean skill prompt and tool subset."""
         self._current_model = model or self._manual_model_override or DEFAULT_FLASH_MODEL
         logger.debug(f"Cognitive Core ready | Active Model: {self._current_model}")
 
         config_kwargs: Dict[str, Any] = {
-            "system_instruction": self._system_instruction,
-            "tools": REGISTERED_TOOLS,
+            "system_instruction": system_instruction if system_instruction is not None else self._system_instruction,
+            "tools": tools if tools is not None else REGISTERED_TOOLS,
             "temperature": 0.7,
         }
         thinking_cfg = self._build_thinking_config(self._current_model, thinking_level=thinking_level)
@@ -392,8 +509,21 @@ class GeminiBrain:
             routed_model, routed_level, route_reason = self.select_model_for_query(user_text)
             lane = "smart" if routed_model in SMART_MODELS_SET and route_reason != "auto_routing_disabled" else "fast"
 
+        active_skills, active_tools = self.select_skills_and_tools(
+            user_text,
+            is_stranger=is_stranger,
+            security_mode=security_mode,
+        )
+        dynamic_instruction = build_system_prompt(
+            self._stt_model,
+            active_skills=active_skills,
+            security_mode=security_mode,
+            is_stranger=is_stranger,
+        )
+
         logger.info(
-            f"Route -> Lane: {lane.upper()} | Model: {routed_model} | Thinking: {routed_level or 'default'} | Reason: {route_reason} | Query: '{user_text}'"
+            f"Route -> Lane: {lane.upper()} | Model: {routed_model} | Thinking: {routed_level or 'default'} "
+            f"| Skills: {active_skills} | Tools: {len(active_tools)}/{len(REGISTERED_TOOLS)} | Reason: {route_reason} | Query: '{user_text}'"
         )
 
         lane_fallbacks = SMART_LANE_FALLBACKS if lane == "smart" else FAST_LANE_FALLBACKS
@@ -416,7 +546,12 @@ class GeminiBrain:
         for idx, model_name in enumerate(models_to_try):
             try:
                 cfg_level = routed_level if lane == "smart" else DEFAULT_THINKING_LEVEL
-                self._reset_chat_session(model=model_name, thinking_level=cfg_level)
+                self._reset_chat_session(
+                    model=model_name,
+                    thinking_level=cfg_level,
+                    system_instruction=dynamic_instruction,
+                    tools=active_tools,
+                )
                 logger.debug(f"Text ingestion started | Model: {model_name} | Query: '{user_text}'")
                 response = await asyncio.wait_for(
                     self.active_chat.send_message([text_part]),

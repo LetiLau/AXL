@@ -173,8 +173,6 @@ class ConsoleManager:
                     "user_text": f"[{cmd_name} from console]" if is_en else f"[{cmd_name} da console]",
                     "axl_text": reply,
                 })
-                if self.stream_manager.tts and self.stream_manager.active_client:
-                    await self.stream_manager.speak_text(reply, lang="en" if is_en else "it")
                 print(f"[Console] {reply}")
 
             # 6. TELEMETRY HUD
