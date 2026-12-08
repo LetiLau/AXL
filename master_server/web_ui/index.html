@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=12.4">
+    <link rel="stylesheet" href="style.css?v=13.1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -59,7 +59,10 @@
 
                 <!-- Unified Telemetry Dropdown (Consolidates Server, Slave, Kiosk, Split) -->
                 <div class="telem-badge-wrapper">
-                    <button type="button" id="telem-btn" class="badge badge-telem-btn" title="Apri selettore telemetria hardware">TELEM: OFF ▾</button>
+                    <button type="button" id="telem-btn" class="badge badge-telem-btn" title="Apri selettore telemetria hardware">
+                        <span id="telem-btn-label">TELEM: OFF</span>
+                        <svg class="dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
                     <div id="telem-popup" class="mode-selector-popup telem-popup" hidden>
                         <div class="mode-popup-header">TELEMETRIA HARDWARE:</div>
                         <button type="button" class="mode-option-btn opt-telem" id="telem-opt-server" data-target="server">
@@ -95,7 +98,10 @@
                     </svg>
                 </button>
                 <div class="mode-badge-wrapper">
-                    <button type="button" id="sec-mode-badge" class="badge badge-friendly mode-unlocked" title="Clicca per visualizzare o cambiare modalità di sicurezza">MODE: FRIENDLY ▾</button>
+                    <button type="button" id="sec-mode-badge" class="badge badge-friendly mode-unlocked" title="Clicca per visualizzare o cambiare modalità di sicurezza">
+                        <span id="sec-mode-label">MODE: FRIENDLY</span>
+                        <svg class="dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
                     <div id="mode-selector-popup" class="mode-selector-popup" hidden>
                         <div id="mode-popup-header" class="mode-popup-header">IMPOSTA SICUREZZA (BLOCCO VOCALE):</div>
                         <button type="button" class="mode-option-btn opt-friendly" data-mode="friendly" id="mode-opt-friendly">
@@ -411,11 +417,11 @@
             <!-- Tactical Action Strip (On PC: [MIC] left, [ASK ME] right across top. On Kiosk: stacked next to Subtitles) -->
             <div class="hud-action-bar">
                 <button type="button" id="mute-btn" class="badge badge-mute-btn" title="Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)">
-                    <span id="mute-btn-icon" class="mute-icon">🎙️</span>
+                    <span id="mute-btn-icon" class="mute-icon" aria-hidden="true"><svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></span>
                     <span id="mute-btn-label">MIC: ATTIVO</span>
                 </button>
                 <button type="button" id="ask-btn" class="badge badge-ask-btn ask-friendly" title="Fai una domanda senza dire la wake-word">
-                    <span id="ask-btn-icon" class="mute-icon">💬</span>
+                    <span id="ask-btn-icon" class="mute-icon" aria-hidden="true"><svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg></span>
                     <span id="ask-btn-label">ASK ME...</span>
                 </button>
             </div>
@@ -458,6 +464,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=12.2"></script>
+    <script src="app.js?v=13.1"></script>
 </body>
 </html>

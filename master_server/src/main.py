@@ -375,6 +375,7 @@ class StreamManager:
                 or pb.get("playing") != prev.get("playing")
                 or pb.get("track_uri") != prev.get("track_uri")
                 or pb.get("track") != prev.get("track")
+                or pb.get("album_art") != prev.get("album_art")
                 or pb.get("device_name") != prev.get("device_name")
                 or pb.get("repeat_state") != prev.get("repeat_state")
                 or pb.get("shuffle_state") != prev.get("shuffle_state")
@@ -389,6 +390,24 @@ class StreamManager:
                     changed = True
 
             if changed:
+                try:
+                    if spotify_controller.is_album_theme_enabled():
+                        art_src = pb.get("album_art_small") or pb.get("album_art") or ""
+                        prev_art = prev.get("album_art_small") or prev.get("album_art") or ""
+                        if art_src and art_src == prev_art and prev.get("theme_colors"):
+                            pb["theme_colors"] = prev["theme_colors"]
+                        elif art_src:
+                            pb["theme_colors"] = await asyncio.to_thread(
+                                spotify_controller.extract_album_theme_colors, art_src
+                            )
+                        else:
+                            pb["theme_colors"] = None
+                    else:
+                        pb["theme_colors"] = None
+                except Exception as theme_exc:
+                    logger.warning(f"[MUSIC THEME] Failed to extract album colors: {theme_exc}")
+                    pb["theme_colors"] = None
+
                 self.last_music_state = pb
                 if not pb.get("track") and self.music_player_visible:
                     self.music_player_visible = False
@@ -406,7 +425,7 @@ class StreamManager:
                         "data": pb,
                     })
         except Exception as exc:
-            logger.debug(f"[MUSIC SYNC] Snapshot fetch error: {exc}")
+            logger.warning(f"[MUSIC SYNC] Snapshot fetch error: {exc}")
 
     async def set_music_player_mode(self, visible: bool, pause_if_closing: bool = False):
         """Controls synchronized visibility of the music player card across all UI clients."""

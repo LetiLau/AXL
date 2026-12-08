@@ -19,6 +19,7 @@ sherpa-onnx>=1.10.0
 # Cloud Cognition & Spotify Connect
 google-genai>=0.1.1
 requests>=2.31.0
+Pillow>=10.0.0
 cryptography>=42.0.0
 
 # Hybrid Neural TTS Engines (Edge-TTS Diego + Local Pocket-TTS Giovanni fallback + Piper Bryce EN)

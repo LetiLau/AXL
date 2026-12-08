@@ -21,6 +21,7 @@
     const clockDate = document.getElementById("clock-date");
     const brandNodeTag = document.getElementById("brand-node-tag");
     const secModeBadge = document.getElementById("sec-mode-badge");
+    const secModeLabel = document.getElementById("sec-mode-label");
     const modeSelectorPopup = document.getElementById("mode-selector-popup");
     const connStatus = document.getElementById("connection-status");
     const connStatusText = document.getElementById("connection-status-text");
@@ -28,6 +29,7 @@
     
     // Unified Telemetry Selector Elements
     const telemBtn = document.getElementById("telem-btn");
+    const telemBtnLabel = document.getElementById("telem-btn-label");
     const telemPopup = document.getElementById("telem-popup");
     const telemOptServer = document.getElementById("telem-opt-server");
     const telemOptSlave = document.getElementById("telem-opt-slave");
@@ -1379,6 +1381,7 @@
             requestAnimationFrame(() => {
                 setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
                 setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+                setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
             });
         }
         body.classList.remove("telem-target-kiosk", "telem-target-slave", "telem-target-server");
@@ -1400,13 +1403,13 @@
         if (telemBtn) {
             telemBtn.classList.toggle("active", isTelemetryActive);
             if (!isTelemetryActive) {
-                telemBtn.textContent = "TELEM: OFF ▾";
+                if (telemBtnLabel) telemBtnLabel.textContent = "TELEM: OFF";
             } else {
                 let tgtLabel = telemetryTarget.toUpperCase();
                 if (telemetryTarget === "server" || telemetryTarget === "master") tgtLabel = "SERVER";
                 else if (telemetryTarget === "slave") tgtLabel = "SLAVE";
                 else if (telemetryTarget === "kiosk") tgtLabel = "KIOSK";
-                telemBtn.textContent = `TELEM: ${tgtLabel} ▾`;
+                if (telemBtnLabel) telemBtnLabel.textContent = `TELEM: ${tgtLabel}`;
             }
         }
 
@@ -1534,7 +1537,7 @@
 
     document.addEventListener("click", (e) => {
         if (telemPopup && telemPopup.classList.contains("open")) {
-            if (!telemPopup.contains(e.target) && e.target !== telemBtn) {
+            if (!telemPopup.contains(e.target) && (!telemBtn || !telemBtn.contains(e.target))) {
                 closeTelemPopup();
             }
         }
@@ -1553,6 +1556,14 @@
         }
     }
 
+    const HUD_BTN_ICONS = {
+        mic: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+        micOff: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+        ask: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>',
+        askOff: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+        stop: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+    };
+
     function updateAskButton() {
         if (!askBtn) return;
         askBtn.classList.remove("ask-friendly", "ask-restrict", "ask-paranoid", "ask-stop");
@@ -1562,7 +1573,7 @@
             askBtn.disabled = true;
             askBtn.classList.remove("listening", "ask-stop");
             askBtn.classList.add("server-offline");
-            if (askBtnIcon) askBtnIcon.textContent = "💬";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.ask;
             if (askBtnLabel) askBtnLabel.textContent = "ASK: OFFLINE";
             askBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
             return;
@@ -1575,7 +1586,7 @@
             askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted", "listening");
             askBtn.classList.add("ask-stop");
-            if (askBtnIcon) askBtnIcon.textContent = "⏹️";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.stop;
             if (askBtnLabel) askBtnLabel.textContent = "STOP";
             askBtn.title = "Interrompi e ritorna in Standby";
             return;
@@ -1588,13 +1599,13 @@
         if (isMuted) {
             askBtn.disabled = true;
             askBtn.classList.add("disabled-muted");
-            if (askBtnIcon) askBtnIcon.textContent = "🔇";
-            if (askBtnLabel) askBtnLabel.textContent = "MIC MUTO";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.askOff;
+            if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
             askBtn.title = "Microfono disattivato: sblocca prima il pulsante MUTE per abilitare le richieste vocali.";
         } else {
             askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted");
-            if (askBtnIcon) askBtnIcon.textContent = "💬";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.ask;
             if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
             askBtn.title = (securityMode === "friendly"
                 ? "Fai una domanda senza dire la wake-word"
@@ -1723,11 +1734,11 @@
 
         if (securityMode === "friendly") {
             secModeBadge.className = "badge badge-friendly mode-unlocked";
-            secModeBadge.textContent = "MODE: FRIENDLY ▾";
+            if (secModeLabel) secModeLabel.textContent = "MODE: FRIENDLY";
             secModeBadge.title = "Clicca per visualizzare o bloccare la sicurezza su Restrict o Paranoid";
         } else {
             secModeBadge.className = `badge badge-${securityMode} mode-locked`;
-            secModeBadge.textContent = `🔒 MODE: ${securityMode.toUpperCase()} ▾`;
+            if (secModeLabel) secModeLabel.textContent = `🔒 MODE: ${securityMode.toUpperCase()}`;
             secModeBadge.title = `Sicurezza ${securityMode.toUpperCase()} bloccata. Clicca per visualizzare lo stato. Sblocco possibile solo dall'Owner a voce.`;
         }
     }
@@ -1789,7 +1800,7 @@
 
     document.addEventListener("click", (e) => {
         if (modeSelectorPopup && modeSelectorPopup.classList.contains("open")) {
-            if (!modeSelectorPopup.contains(e.target) && e.target !== secModeBadge) {
+            if (!modeSelectorPopup.contains(e.target) && (!secModeBadge || !secModeBadge.contains(e.target))) {
                 closeModePopup();
             }
         }
@@ -1806,7 +1817,7 @@
         if (!isServerConnected) {
             muteBtn.classList.add("server-offline");
             muteBtn.classList.remove("muted");
-            if (muteBtnIcon) muteBtnIcon.textContent = isMuted ? "🔇" : "🎙️";
+            if (muteBtnIcon) muteBtnIcon.innerHTML = isMuted ? HUD_BTN_ICONS.micOff : HUD_BTN_ICONS.mic;
             if (muteBtnLabel) muteBtnLabel.textContent = isMuted ? "MIC: MUTO" : "MIC: OFFLINE";
             muteBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
             updateSpeechBubble();
@@ -1816,14 +1827,14 @@
         muteBtn.classList.remove("server-offline");
         muteBtn.classList.toggle("muted", isMuted);
         if (isMuted) {
-            if (muteBtnIcon) muteBtnIcon.textContent = "🔇";
-            if (muteBtnLabel) muteBtnLabel.textContent = "MIC: MUTO (CLICCA PER SBLOCCARE)";
+            if (muteBtnIcon) muteBtnIcon.innerHTML = HUD_BTN_ICONS.micOff;
+            if (muteBtnLabel) muteBtnLabel.innerHTML = 'MIC: MUTO <span class="mute-sub-hint">(CLICCA PER SBLOCCARE)</span>';
             muteBtn.title = "Microfono disattivato. Clicca per riattivare l'ascolto vocale.";
             if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite il pulsante).");
+                fitAxlReplyText("Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite il pulsante MIC).");
             }
         } else {
-            if (muteBtnIcon) muteBtnIcon.textContent = "🎙️";
+            if (muteBtnIcon) muteBtnIcon.innerHTML = HUD_BTN_ICONS.mic;
             if (muteBtnLabel) muteBtnLabel.textContent = "MIC: ATTIVO";
             muteBtn.title = "Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)";
         }
@@ -2416,6 +2427,28 @@
         }
     })();
 
+    let lastAppliedMusicThemeKey = "";
+
+    function applyMusicThemeColors(colors) {
+        if (!musicPanel) return;
+        const hasColors = Boolean(colors && colors.c1 && colors.c2 && colors.c1_rgb && colors.c2_rgb);
+        const key = hasColors ? `${colors.c1}|${colors.c2}` : "";
+        if (key === lastAppliedMusicThemeKey) return;
+        lastAppliedMusicThemeKey = key;
+
+        if (hasColors) {
+            musicPanel.style.setProperty("--music-c1", colors.c1);
+            musicPanel.style.setProperty("--music-c2", colors.c2);
+            musicPanel.style.setProperty("--music-c1-rgb", colors.c1_rgb);
+            musicPanel.style.setProperty("--music-c2-rgb", colors.c2_rgb);
+        } else {
+            musicPanel.style.removeProperty("--music-c1");
+            musicPanel.style.removeProperty("--music-c2");
+            musicPanel.style.removeProperty("--music-c1-rgb");
+            musicPanel.style.removeProperty("--music-c2-rgb");
+        }
+    }
+
     function formatMusicMs(ms) {
         const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
         const mins = Math.floor(totalSec / 60);
@@ -2442,7 +2475,7 @@
         if (isMutedOrOff) {
             musicVolIcon.style.color = supported ? "rgba(255, 90, 120, 0.88)" : "rgba(200, 224, 240, 0.45)";
         } else if (v >= 70) {
-            musicVolIcon.style.color = "#00f0ff";
+            musicVolIcon.style.color = "var(--music-c1, #00f0ff)";
         } else {
             musicVolIcon.style.color = "rgba(220, 240, 255, 0.88)";
         }
@@ -2634,7 +2667,8 @@
         }
         if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
         if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
-        if (musicTrackAlbum) musicTrackAlbum.textContent = currentMusicData.album || "";
+        if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
+        applyMusicThemeColors(currentMusicData.theme_colors || null);
 
         if (musicArtImg && musicArtFallback) {
             if (currentMusicData.album_art) {
@@ -2710,7 +2744,7 @@
         if (musicDevicePill) musicDevicePill.textContent = "🔌 Disconnesso";
         if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, "N/A — Disconnesso");
         if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, "Master offline • Riconnessione...");
-        if (musicTrackAlbum) musicTrackAlbum.textContent = "N/A";
+        if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, "N/A");
         if (musicArtImg) musicArtImg.hidden = true;
         if (musicArtFallback) musicArtFallback.hidden = false;
         if (musicIconPath) musicIconPath.setAttribute("d", "M8 5v14l11-7z");
@@ -2726,11 +2760,13 @@
         }
         if (musicVolPct) musicVolPct.textContent = "N/A";
         updateMusicVolumeIcon(0, false);
+        applyMusicThemeColors(null);
         updateSpeechBubble();
     }
 
     function clearMusicPlayerUI() {
         musicMinimized = false;
+        applyMusicThemeColors(null);
         updateMusicPlayerUI({
             playing: false,
             track: "",
@@ -2934,6 +2970,7 @@
             if (!body.classList.contains("music-active")) return;
             setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
             setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+            setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
         });
 
         // Smooth local progress bar interpolation between server polls using monotonic clock
