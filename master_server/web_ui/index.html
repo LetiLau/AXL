@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=12.1">
+    <link rel="stylesheet" href="style.css?v=12.4">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -369,7 +369,7 @@
                     <input type="range" id="music-seek-slider" class="music-range-slider" min="0" max="1000" value="0" aria-label="Avanzamento brano">
                     <div class="music-time-row">
                         <span id="music-time-cur">0:00</span>
-                        <span id="music-time-tot">0:00</span>
+                        <span id="music-time-tot" role="button" tabindex="0" title="Clicca per alternare durata totale / tempo rimanente">0:00</span>
                     </div>
                 </div>
 
@@ -458,6 +458,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=12.1"></script>
+    <script src="app.js?v=12.2"></script>
 </body>
 </html>

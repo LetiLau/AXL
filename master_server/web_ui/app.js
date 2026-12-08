@@ -1375,6 +1375,12 @@
         }
 
         body.classList.toggle("telemetry-active", isTelemetryActive);
+        if (body.classList.contains("music-active")) {
+            requestAnimationFrame(() => {
+                setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+                setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+            });
+        }
         body.classList.remove("telem-target-kiosk", "telem-target-slave", "telem-target-server");
         if (isTelemetryActive) {
             body.classList.add(`telem-target-${telemetryTarget}`);
@@ -1814,7 +1820,7 @@
             if (muteBtnLabel) muteBtnLabel.textContent = "MIC: MUTO (CLICCA PER SBLOCCARE)";
             muteBtn.title = "Microfono disattivato. Clicca per riattivare l'ascolto vocale.";
             if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite questo pulsante).");
+                fitAxlReplyText("Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite il pulsante).");
             }
         } else {
             if (muteBtnIcon) muteBtnIcon.textContent = "🎙️";
@@ -2402,12 +2408,28 @@
     let musicLocalSyncAt = performance.now();
     let isSeekingMusic = false;
     let isAdjustingMusicVol = false;
+    let musicShowRemainingTime = (() => {
+        try {
+            return localStorage.getItem("axl_music_show_remaining") === "1";
+        } catch (_) {
+            return false;
+        }
+    })();
 
     function formatMusicMs(ms) {
         const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
         const mins = Math.floor(totalSec / 60);
         const secs = totalSec % 60;
         return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+    }
+
+    function formatMusicTotalOrRemaining(curMs, durMs) {
+        const dur = Math.max(0, Number(durMs) || 0);
+        const cur = Math.max(0, Math.min(dur, Number(curMs) || 0));
+        if (musicShowRemainingTime) {
+            return `-${formatMusicMs(Math.max(0, dur - cur))}`;
+        }
+        return formatMusicMs(dur);
     }
 
     function updateMusicVolumeIcon(vol, supported = true) {
@@ -2478,7 +2500,7 @@
             musicSeekSlider.style.setProperty("--slider-pct", `${pct.toFixed(2)}%`);
         }
         if (musicTimeCur && !isSeekingMusic) musicTimeCur.textContent = formatMusicMs(cur);
-        if (musicTimeTot) musicTimeTot.textContent = formatMusicMs(dur);
+        if (musicTimeTot && !isSeekingMusic) musicTimeTot.textContent = formatMusicTotalOrRemaining(cur, dur);
     }
 
     function getEstimatedMusicProgressMs() {
@@ -2840,6 +2862,7 @@
                 const dur = Number(musicSeekSlider.max) || 1;
                 musicSeekSlider.style.setProperty("--slider-pct", `${Math.min(100, (val / dur) * 100).toFixed(2)}%`);
                 if (musicTimeCur) musicTimeCur.textContent = formatMusicMs(val);
+                if (musicTimeTot) musicTimeTot.textContent = formatMusicTotalOrRemaining(val, dur);
             });
             musicSeekSlider.addEventListener("change", () => {
                 const targetMs = Math.max(0, Math.floor(Number(musicSeekSlider.value) || 0));
@@ -2850,6 +2873,29 @@
                 sendMusicCommand({ action: "seek", position_ms: targetMs });
             });
         }
+        if (musicTimeTot) {
+            const toggleRemaining = () => {
+                musicShowRemainingTime = !musicShowRemainingTime;
+                try {
+                    localStorage.setItem("axl_music_show_remaining", musicShowRemainingTime ? "1" : "0");
+                } catch (_) {}
+                if (musicTimeTot.textContent !== "--:--") {
+                    const dur = Number(currentMusicData.duration_ms) || 0;
+                    const cur = isSeekingMusic && musicSeekSlider
+                        ? (Number(musicSeekSlider.value) || 0)
+                        : getEstimatedMusicProgressMs();
+                    musicTimeTot.textContent = formatMusicTotalOrRemaining(cur, dur);
+                }
+            };
+            musicTimeTot.addEventListener("click", toggleRemaining);
+            musicTimeTot.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleRemaining();
+                }
+            });
+        }
+
         if (musicVolSlider) {
             musicVolSlider.addEventListener("input", () => {
                 if (musicVolSlider.disabled) return;

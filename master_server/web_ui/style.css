@@ -85,17 +85,21 @@ body.hud-subdued.music-active #pixel-shift-container {
 .hud-header {
     display: grid;
     grid-template-columns: auto 1fr auto;
+    grid-template-rows: 1fr auto;
     align-items: center;
     border-bottom: 1px solid var(--hud-border);
-    padding-bottom: 12px;
+    padding-bottom: 8px;
     position: relative;
     z-index: 100;
     flex-shrink: 0;
-    gap: 14px;
+    column-gap: 14px;
+    row-gap: 0;
 }
 
 .hud-brand-wrap {
     grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -184,6 +188,8 @@ body.hud-subdued.music-active #pixel-shift-container {
 
 .hud-center-clock {
     grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
     position: static;
     transform: none;
     text-align: center;
@@ -211,6 +217,8 @@ body.hud-subdued.music-active #pixel-shift-container {
 
 .hud-status-tray {
     grid-column: 3;
+    grid-row: 1;
+    align-self: center;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -700,19 +708,21 @@ html.client-kiosk body #fullscreen-btn {
 }
 
 /* ==========================================================================
-   MASTER SERVER MINI SPARKLINES (SUB-HEADER STATUS SLIDERS)
-   Positioned under header border line on the right, below settings & fullscreen.
+   MASTER SERVER MINI SPARKLINES (HEADER SUB-TRAY SLIDERS)
+   Positioned inside the header on the right, directly below mode & settings.
    ========================================================================== */
 .server-mini-telem {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 5px);
+    position: static;
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    align-self: end;
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     padding: 0;
-    margin: 0;
+    margin: 4px 0 0 0;
     width: max-content;
     max-width: 100%;
     z-index: 95;
@@ -725,17 +735,17 @@ html.client-kiosk body #fullscreen-btn {
 .mini-telem-group {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     background: rgba(0, 16, 32, 0.45);
     border: 1px solid rgba(0, 240, 255, 0.12);
     border-radius: 4px;
-    padding: 2px 6px;
+    padding: 1px 5px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
 .mini-telem-label {
     font-family: var(--font-orbitron);
-    font-size: 0.58rem;
+    font-size: 0.54rem;
     font-weight: 700;
     color: var(--cyan-glow);
     letter-spacing: 0.05rem;
@@ -1233,13 +1243,13 @@ body.music-active .music-player-panel {
     flex-direction: column;
     gap: 12px;
     order: 1;
-    width: min(36vw, 355px);
+    width: min(36vw, 360px);
     max-height: calc(100vh - 180px);
     background: radial-gradient(circle at top left, rgba(0, 240, 255, 0.14), transparent 55%),
                 linear-gradient(165deg, rgba(12, 22, 38, 0.94) 0%, rgba(4, 9, 18, 0.97) 100%);
     border: 1.5px solid rgba(0, 240, 255, 0.35);
     border-radius: 28px;
-    padding: 16px 18px;
+    padding: 18px 20px;
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 24px rgba(0, 240, 255, 0.14);
@@ -1260,10 +1270,10 @@ body.music-active .telemetry-panel {
     order: 3;
 }
 
-/* Keep right-aligned Telemetry panel clear of top-right #server-mini-telem sparklines */
+/* Telemetry panel aligned cleanly with music & visor */
 body.music-active.telemetry-active .telemetry-panel {
-    margin-top: 26px;
-    max-height: calc(100vh - 205px);
+    margin-top: 0;
+    max-height: calc(100vh - 180px);
 }
 
 .music-header-icon-btn {
@@ -1490,7 +1500,7 @@ body.music-active.telemetry-active .telemetry-panel {
 .music-progress-wrap {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 10px;
     margin-top: 4px;
 }
 
@@ -1499,6 +1509,7 @@ body.music-active.telemetry-active .telemetry-panel {
     appearance: none;
     width: 100%;
     height: 6px;
+    margin: 0;
     border-radius: 999px;
     background: linear-gradient(90deg, #00f0ff var(--slider-pct, 0%), rgba(255, 255, 255, 0.14) var(--slider-pct, 0%));
     outline: none;
@@ -1572,9 +1583,27 @@ body.music-active.telemetry-active .telemetry-panel {
 .music-time-row {
     display: flex;
     justify-content: space-between;
+    position: relative;
+    z-index: 1;
     font-family: 'Share Tech Mono', monospace;
     font-size: 0.72rem;
+    line-height: 1.1;
     color: rgba(210, 232, 245, 0.72);
+}
+
+#music-time-tot {
+    cursor: pointer;
+    user-select: none;
+    padding: 2px 5px;
+    margin: -2px -5px;
+    border-radius: 6px;
+    transition: color 0.16s ease, background 0.16s ease;
+}
+
+#music-time-tot:hover,
+#music-time-tot:active {
+    color: #00f0ff;
+    background: rgba(0, 240, 255, 0.12);
 }
 
 .music-controls-row {
@@ -1724,8 +1753,8 @@ body.music-active.telemetry-active .telemetry-panel {
         flex-direction: row;
         justify-content: center;
         align-items: center;
-        gap: 12px;
-        padding: 2px 8px;
+        gap: 10px;
+        padding: 2px 2px;
         overflow: hidden;
     }
     body.music-active .music-player-panel {
@@ -1733,11 +1762,11 @@ body.music-active.telemetry-active .telemetry-panel {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
         column-gap: 8px;
-        row-gap: 8px;
+        row-gap: 6px;
         align-items: stretch;
-        width: min(28vw, 232px);
+        width: min(32vw, 256px);
         max-height: 100%;
-        padding: 11px 10px;
+        padding: 10px 10px;
         border-radius: 22px;
         overflow: hidden;
     }
@@ -1759,16 +1788,16 @@ body.music-active.telemetry-active .telemetry-panel {
         height: min(26vw, calc(100vh - 205px), 160px);
     }
     body.music-active.telemetry-active .music-player-panel {
-        width: min(26vw, 216px);
-        padding: 10px 9px;
-        column-gap: 7px;
-        row-gap: 7px;
+        width: min(32vw, 256px);
+        padding: 10px 10px;
+        column-gap: 8px;
+        row-gap: 6px;
     }
     body.music-active.telemetry-active .telemetry-panel {
-        width: min(39vw, 315px) !important;
-        margin-top: 20px !important;
-        max-height: calc(100% - 22px) !important;
-        padding: 4px 7px !important;
+        width: min(42vw, 340px) !important;
+        margin-top: 0 !important;
+        max-height: 100% !important;
+        padding: 6px 8px !important;
     }
     body.music-active.telemetry-active .telemetry-panel .telem-header {
         margin-bottom: 2px !important;
@@ -1853,8 +1882,8 @@ body.music-active.telemetry-active .telemetry-panel {
         gap: 10px;
     }
     body.music-active .music-art-wrap {
-        width: 44px;
-        height: 44px;
+        width: 46px;
+        height: 46px;
         border-radius: 12px;
     }
     body.music-active .music-track-title {
@@ -1867,33 +1896,78 @@ body.music-active.telemetry-active .telemetry-panel {
         display: none;
     }
     body.music-active .music-progress-wrap {
-        gap: 2px;
+        gap: 8px;
         margin-top: 3px;
     }
     body.music-active .music-time-row {
         font-size: 0.62rem;
     }
     body.music-active .music-controls-row {
-        gap: 3px;
+        gap: 4px;
         padding: 0;
     }
     body.music-active .music-ctrl-btn {
-        width: 28px;
-        height: 28px;
-        border-radius: 10px;
+        width: 32px;
+        height: 32px;
+        border-radius: 11px;
     }
     body.music-active .music-ctrl-btn svg {
-        width: 14px;
-        height: 14px;
+        width: 15px;
+        height: 15px;
     }
     body.music-active .music-play-squircle {
-        width: 36px;
-        height: 34px;
-        border-radius: 12px;
+        width: 40px;
+        height: 36px;
+        border-radius: 13px;
     }
     body.music-active .music-play-squircle svg {
-        width: 18px;
-        height: 18px;
+        width: 19px;
+        height: 19px;
+    }
+    body.music-active:not(.telemetry-active) .music-player-panel {
+        width: min(33vw, 268px);
+        padding: 12px 12px;
+        column-gap: 10px;
+        row-gap: 7px;
+    }
+    body.music-active:not(.telemetry-active) .music-art-wrap {
+        width: 50px;
+        height: 50px;
+        border-radius: 13px;
+    }
+    body.music-active:not(.telemetry-active) .music-track-title {
+        font-size: 0.96rem;
+    }
+    body.music-active:not(.telemetry-active) .music-track-artist {
+        font-size: 0.80rem;
+    }
+    body.music-active:not(.telemetry-active) .music-time-row {
+        font-size: 0.68rem;
+    }
+    body.music-active:not(.telemetry-active) .music-controls-row {
+        gap: 5px;
+        padding: 0 1px;
+    }
+    body.music-active:not(.telemetry-active) .music-ctrl-btn {
+        width: 33px;
+        height: 33px;
+        border-radius: 11px;
+    }
+    body.music-active:not(.telemetry-active) .music-ctrl-btn svg {
+        width: 16px;
+        height: 16px;
+    }
+    body.music-active:not(.telemetry-active) .music-play-squircle {
+        width: 42px;
+        height: 38px;
+        border-radius: 14px;
+    }
+    body.music-active:not(.telemetry-active) .music-play-squircle svg {
+        width: 20px;
+        height: 20px;
+    }
+    body.music-active:not(.telemetry-active) .music-volume-row {
+        width: 28px;
     }
     body.music-active .music-volume-row {
         grid-column: 1;
@@ -3034,11 +3108,12 @@ body.state-alert .alert-overlay {
 /* Mobile Landscape & Low-Height Screens (Galaxy A33 Landscape: ~800x380px) */
 @media (max-height: 560px) and (orientation: landscape), (max-height: 500px) {
     #pixel-shift-container {
-        padding: 6px 14px;
+        padding: 6px 10px;
     }
     .hud-header {
-        padding-bottom: 6px;
-        gap: 8px;
+        padding-bottom: 5px;
+        column-gap: 8px;
+        row-gap: 0;
     }
     .brand-title {
         font-size: 1.25rem;
@@ -3051,19 +3126,22 @@ body.state-alert .alert-overlay {
         font-size: 0.52rem;
     }
     .server-mini-telem {
-        top: calc(100% + 4px);
-        margin: 0;
+        margin: 3px 0 0 0;
         padding: 0;
-        gap: 5px;
+        gap: 4px;
         width: max-content;
     }
     .server-mini-telem .mini-track {
-        width: 32px;
-        height: 3px;
+        width: 26px;
+        height: 2.5px;
     }
     .server-mini-telem .mini-telem-label,
     .server-mini-telem .mini-telem-temp {
-        font-size: 0.50rem;
+        font-size: 0.46rem;
+        line-height: 1;
+    }
+    .server-mini-telem .mini-telem-temp {
+        margin-right: 2px;
     }
     .server-mini-telem .mini-telem-group {
         padding: 1px 4px;
@@ -3076,9 +3154,9 @@ body.state-alert .alert-overlay {
         font-size: 0.60rem;
     }
     .badge {
-        padding: 5px 10px;
-        font-size: 0.68rem;
-        min-height: 30px;
+        padding: 4px 9px;
+        font-size: 0.66rem;
+        min-height: 26px;
     }
     .visor-stage {
         padding: 2px 0;
@@ -3101,10 +3179,10 @@ body.state-alert .alert-overlay {
         padding: 4px 8px;
         border-radius: 9px;
     }
-    /* When only ONE panel (music OR telemetry) is open on Kiosk, shift the bubble lower so it doesn't visually collide with #server-mini-telem */
+    /* When only ONE panel (music OR telemetry) is open on Kiosk, #server-mini-telem sits inside header so bubble stays near head */
     body.music-active:not(.telemetry-active) .axl-speech-bubble,
     body.telemetry-active:not(.music-active) .axl-speech-bubble {
-        top: 25%;
+        top: 8%;
     }
     .axl-bubble-text {
         font-size: 0.55rem;
