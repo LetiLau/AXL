@@ -33,7 +33,7 @@ from brain_gemini import GeminiBrain
 from ring_buffer import AudioRingBuffer
 from speaker_verifier import SpeakerVerifier
 from spotify_controller import spotify_controller
-from tts_engine import PiperTTSEngine, detect_language
+from tts_engine import PiperTTSEngine, detect_language, get_default_language
 from stt_engine import STTBackendError, STTEngine
 from telemetry_utils import collect_system_telemetry
 from logging_utils import setup_logging
@@ -83,6 +83,16 @@ def get_random_thinking_phrase(lang: str = "it") -> str:
     return random.choice(THINKING_PHRASES_IT)
 
 
+def get_default_ui_language() -> str:
+    """Returns the startup Web UI language ('it' or 'en') from AXL_UI_LANGUAGE (falling back to AXL_DEFAULT_LANGUAGE)."""
+    raw = os.getenv("AXL_UI_LANGUAGE", "").strip().lower()
+    if raw in ("it", "ita"):
+        return "it"
+    if raw in ("en", "eng"):
+        return "en"
+    return get_default_language()
+
+
 class StreamManager:
     """Manages audio streaming sessions, pipeline dispatching, and background task routing."""
 
@@ -110,7 +120,8 @@ class StreamManager:
         self._active_brain_task: Optional[asyncio.Task] = None
         self._command_generation: int = 0
         self.telemetry_active: bool = False
-        self.telemetry_target: str = "fedora"
+        self.telemetry_target: str = "slave"
+        self.ui_language: str = get_default_ui_language()
         self.last_kiosk_telemetry: Optional[dict] = None
         self._telemetry_task: Optional[asyncio.Task] = None
         self._server_heartbeat_task: Optional[asyncio.Task] = None
@@ -511,6 +522,7 @@ class StreamManager:
             "music_player_visible": self.music_player_visible,
             "node_tag": node_tag,
             "is_kiosk": is_kiosk,
+            "ui_language": self.ui_language,
         })
 
         # Send initial live Master Server telemetry frame for the top mini sparklines
@@ -824,11 +836,12 @@ class StreamManager:
 
         if not transcript or not transcript.strip():
             logger.debug("[STT SILENCE] No audible speech detected in utterance.")
-            transcript = "[Suono/Rumore ambientale]"
+            transcript = "[Ambient sound/noise]" if self.ui_language == "en" else "[Suono/Rumore ambientale]"
             await self.broadcast_ui({
                 "type": "TRANSCRIPT",
                 "user_text": transcript,
                 "axl_text": "",
+                "preset_key": "ambient_noise",
             })
             await self.broadcast_ui({
                 "type": "STATE_CHANGE",
@@ -869,7 +882,7 @@ class StreamManager:
         my_gen = self._command_generation
 
         if lang is None:
-            lang = detect_language(transcript)
+            lang = detect_language(transcript, default_lang=self.ui_language)
 
         if sec_mode is None:
             sec_mode = self.verifier.security_mode if self.verifier else "friendly"
@@ -955,7 +968,6 @@ class StreamManager:
                     await self.broadcast_ui({
                         "type": "STATE_CHANGE",
                         "state": "THINKING",
-                        "label": "ELABORAZIONE COGNITIVA...",
                     })
 
             try:
@@ -1211,7 +1223,7 @@ class StreamManager:
                 await self.broadcast_ui({
                     "type": "STATE_CHANGE",
                     "state": "LISTENING",
-                    "label": f"ACQUISIZIONE VOCE // TAKE {take_idx}/3 (0%)",
+                    "label": f"VOICE CAPTURE // TAKE {take_idx}/3 (0%)",
                 })
 
                 # 4. Gather pure speech with Silero VAD
@@ -1257,7 +1269,7 @@ class StreamManager:
                                 await self.broadcast_ui({
                                     "type": "STATE_CHANGE",
                                     "state": "LISTENING",
-                                    "label": f"ACQUISIZIONE VOCE // TAKE {take_idx}/3 ({pct}%)",
+                                    "label": f"VOICE CAPTURE // TAKE {take_idx}/3 ({pct}%)",
                                 })
 
                 if self.stop_speech_requested:
@@ -1278,7 +1290,7 @@ class StreamManager:
                 await self.broadcast_ui({
                     "type": "STATE_CHANGE",
                     "state": "THINKING",
-                    "label": "ELABORAZIONE CENTROIDE BIOMETRICO...",
+                    "label": "COMPUTING BIOMETRIC CENTROID...",
                 })
 
                 embeddings = []
@@ -1454,7 +1466,6 @@ async def audio_websocket_endpoint(websocket: WebSocket):
                         await stream_manager.broadcast_ui({
                             "type": "STATE_CHANGE",
                             "state": "THINKING",
-                            "label": "ELABORAZIONE COGNITIVA...",
                         })
 
                         # Delegate execution asynchronously: WebSocket loop remains unblocked
@@ -1536,8 +1547,24 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                             "type": "SECURITY_MODE",
                             "mode": new_mode,
                         })
+                elif mtype == "SET_UI_LANGUAGE":
+                    new_lang = str(msg.get("lang", "")).lower().strip()
+                    if new_lang in ("it", "en"):
+                        stream_manager.ui_language = new_lang
+                        logger.info(f"[UI LANGUAGE] Active UI language set to '{new_lang.upper()}'.")
+                        if msg.get("broadcast", True):
+                            await stream_manager.broadcast_ui({
+                                "type": "UI_LANGUAGE",
+                                "lang": new_lang,
+                            })
                 elif mtype == "TOGGLE_MUTE":
                     new_mute = bool(msg.get("muted", not stream_manager.is_muted))
+                    eff_lang = str(msg.get("lang") or stream_manager.ui_language or "it").lower().strip()
+                    if eff_lang in ("it", "en"):
+                        stream_manager.ui_language = eff_lang
+                    else:
+                        eff_lang = stream_manager.ui_language
+
                     stream_manager.is_muted = new_mute
                     if stream_manager.is_muted:
                         if stream_manager.pipeline:
@@ -1547,18 +1574,31 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                     await stream_manager.broadcast_ui({"type": "MUTE_STATE", "muted": stream_manager.is_muted})
 
                     # Silent confirmation for UI button click (UI transcript + log only, no TTS audio)
+                    sfx = get_random_dog_sound()
                     if stream_manager.is_muted:
-                        mute_reply = f"{get_random_dog_sound()} Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore."
-                        user_label = "[Pulsante Muto premuto]"
+                        if eff_lang == "en":
+                            mute_reply = f"{sfx} Understood, going on mute. Remember you can only unmute me by pressing the button on the visor."
+                            user_label = "[Mute button pressed]"
+                        else:
+                            mute_reply = f"{sfx} Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore."
+                            user_label = "[Pulsante Muto premuto]"
+                        preset_key = "mute_on"
                     else:
-                        mute_reply = f"{get_random_dog_sound()} Microfono riattivato. Sono di nuovo in ascolto."
-                        user_label = "[Pulsante Muto rilasciato]"
+                        if eff_lang == "en":
+                            mute_reply = f"{sfx} Microphone reactivated. I am listening again."
+                            user_label = "[Mute button released]"
+                        else:
+                            mute_reply = f"{sfx} Microfono riattivato. Sono di nuovo in ascolto."
+                            user_label = "[Pulsante Muto rilasciato]"
+                        preset_key = "mute_off"
 
                     logger.info(f"[MUTE CONTROLLER] {mute_reply}")
                     await stream_manager.broadcast_ui({
                         "type": "TRANSCRIPT",
                         "user_text": user_label,
                         "axl_text": mute_reply,
+                        "preset_key": preset_key,
+                        "dog_tag": sfx,
                     })
                 elif mtype == "STOP_SPEECH":
                     logger.info("[STOP BUTTON] User requested immediate vocal/command abort.")

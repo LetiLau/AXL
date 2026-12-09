@@ -31,10 +31,15 @@
     const telemBtn = document.getElementById("telem-btn");
     const telemBtnLabel = document.getElementById("telem-btn-label");
     const telemPopup = document.getElementById("telem-popup");
+    const telemPopupHeader = document.getElementById("telem-popup-header");
     const telemOptServer = document.getElementById("telem-opt-server");
+    const telemOptServerLabel = document.getElementById("telem-opt-server-label");
     const telemOptSlave = document.getElementById("telem-opt-slave");
+    const telemOptSlaveLabel = document.getElementById("telem-opt-slave-label");
     const telemOptKiosk = document.getElementById("telem-opt-kiosk");
+    const telemOptKioskLabel = document.getElementById("telem-opt-kiosk-label");
     const telemOptClose = document.getElementById("telem-opt-close");
+    const telemOptCloseLabel = document.getElementById("telem-opt-close-label");
 
     // Legacy button aliases for backwards compatibility
     const serverTelemBtn = telemOptServer;
@@ -92,13 +97,19 @@
     const fullscreenBtn = document.getElementById("fullscreen-btn");
     const settingsBtn = document.getElementById("settings-btn");
     const settingsPopup = document.getElementById("settings-popup");
+    const settingsPopupHeader = document.getElementById("settings-popup-header");
     const settingOptReload = document.getElementById("setting-opt-reload");
+    const settingOptReloadLabel = document.getElementById("setting-opt-reload-label");
     const settingOptIp = document.getElementById("setting-opt-ip");
+    const settingOptIpLabel = document.getElementById("setting-opt-ip-label");
     const settingOptReconnect = document.getElementById("setting-opt-reconnect");
+    const settingOptReconnectLabel = document.getElementById("setting-opt-reconnect-label");
     const settingOptSubtitles = document.getElementById("setting-opt-subtitles");
     const settingOptSubtitlesLabel = document.getElementById("setting-opt-subtitles-label");
     const settingOptLang = document.getElementById("setting-opt-lang");
+    const settingOptLangLabel = document.getElementById("setting-opt-lang-label");
     const settingOptKillKiosk = document.getElementById("setting-opt-kill-kiosk");
+    const settingOptKillKioskLabel = document.getElementById("setting-opt-kill-kiosk-label");
     const muteBtn = document.getElementById("mute-btn");
     const muteBtnIcon = document.getElementById("mute-btn-icon");
     const muteBtnLabel = document.getElementById("mute-btn-label");
@@ -111,8 +122,220 @@
     let securityMode = "friendly";
     let isMuted = false;
     let isServerConnected = false;
+    let connectionState = "offline";
     let isTelemetryActive = false;
     let telemetryTarget = "slave";
+
+    // --- UI Bilingual State (ITA / ENG) ---
+    let hasSavedLocalLang = false;
+    let uiLang = (() => {
+        try {
+            const saved = localStorage.getItem("axl_ui_lang");
+            if (saved === "it" || saved === "en") {
+                hasSavedLocalLang = true;
+                return saved;
+            }
+        } catch (_) {}
+        return "it";
+    })();
+    let lastUserPresetKey = null;
+    let lastAxlPreset = { key: "startup", params: {} };
+
+    const UI_STRINGS = {
+        it: {
+            telemBtnTitle: "Apri selettore telemetria hardware",
+            telemHeader: "TELEMETRIA HARDWARE:",
+            telemServer: "🖥️ Master Server",
+            telemSlave: "💻 Slave PC",
+            telemKiosk: "📱 Android Kiosk",
+            telemClose: "✕ Chiudi Telemetria",
+            telemCloseTitle: "Chiudi Telemetria",
+            telemKioskTitleActive: "Visualizza telemetria hardware del dispositivo Android Kiosk",
+            telemKioskTitleDisabled: "Disponibile solo all'interno dell'app Android Kiosk (disattivato da browser PC)",
+            wsOnlineTitle: "Stato: Connesso al Master Server via WebSocket",
+            wsConnectingTitle: "Stato: Connessione in corso al Master Server...",
+            wsOfflineTitle: "Stato: Offline. Clicca per riconnettere subito",
+            modeHeaderUnlocked: "IMPOSTA SICUREZZA (BLOCCO VOCALE):",
+            modeHeaderLocked: "STATO SICUREZZA (BLOCCO ATTIVO):",
+            modeFriendly: "FRIENDLY (Accesso Libero)",
+            modeRestrict: "RESTRICT (Owner & Amici)",
+            modeParanoid: "PARANOID (Solo Owner)",
+            modeLockMsg: (m) => `🔒 Sicurezza bloccata su ${m}. Solo l'Owner a voce può sbloccare.`,
+            modeBadgeTitleUnlocked: "Clicca per visualizzare o bloccare la sicurezza su Restrict o Paranoid",
+            modeBadgeTitleLocked: (m) => `Sicurezza ${m} bloccata. Clicca per visualizzare lo stato. Sblocco possibile solo dall'Owner a voce.`,
+            modeOptTitleCurrentFriendly: "Modalità corrente: FRIENDLY (Accesso Libero)",
+            modeOptTitleSet: (m) => `Clicca per impostare e bloccare su ${m}`,
+            modeOptTitleActiveLocked: (m) => `Modalità ATTIVA: ${m} (Bloccata da sicurezza biometrica)`,
+            modeOptTitleLockedOther: "Opzione bloccata: modifica consentita solo all'Owner a voce",
+            settingsBtnTitle: "A-X-L Strumenti & Controlli Rapidi",
+            settingsHeader: "A-X-L // STRUMENTI & CONTROLLI:",
+            settingReload: "Ricarica Pagina",
+            settingIp: "Configura / Info IP Master",
+            settingIpPrompt: "Configura Host / Indirizzo IP del Master Server:",
+            settingReconnect: "Riconnetti WebSocket",
+            settingSubtitlesOn: "Trascrizione: ON",
+            settingSubtitlesOff: "Trascrizione: OFF",
+            settingLang: "Lingua UI: ITA",
+            settingLangTitle: "Clicca per passare a Inglese (ENG)",
+            settingKillKiosk: "Arresta Kiosk & Mic",
+            killKioskTitleActive: "Arresta l'app Kiosk e rilascia subito il microfono in background",
+            killKioskTitleDisabled: "Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)",
+            fullscreenTitle: "Schermo Intero",
+            micActive: "MIC: ATTIVO",
+            micMuted: "MIC: MUTO",
+            micUnlockHint: "(CLICCA PER SBLOCCARE)",
+            micTitleOffline: "Master Server disconnesso (WS Offline): clicca per riconnettere.",
+            micTitleMuted: "Microfono disattivato. Clicca per riattivare l'ascolto vocale.",
+            micTitleActive: "Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)",
+            askTitleOffline: "Master Server disconnesso (WS Offline): clicca per riconnettere.",
+            askTitleStop: "Interrompi e ritorna in Standby",
+            askTitleMuted: "Microfono disattivato: sblocca prima il pulsante MUTE per abilitare le richieste vocali.",
+            askTitleFriendly: "Fai una domanda senza dire la wake-word",
+            askTitleProtected: "Fai una domanda senza wake-word (verifica vocale ancora attiva)",
+            musicReopenTitle: "Apri Music Player A-X-L",
+            musicCloseTitle: "Ferma musica e chiudi player",
+            musicNoTrack: "Nessun brano",
+            musicUnknownTrack: "Brano sconosciuto",
+            musicSourceSonos: "Sorgente attiva: Sonos LAN (Spotify)",
+            musicSourceSpotify: "Sorgente attiva: Spotify Connect",
+            musicSourceOffline: "Sorgente disconnessa",
+            musicDeviceTitle: "Dispositivo Spotify Connect attivo",
+            musicDisconnected: "Disconnesso",
+            musicTrackOffline: "N/A — Disconnesso",
+            musicArtistOffline: "Master offline • Riconnessione...",
+            musicVolSupported: "Volume dispositivo",
+            musicVolUnsupported: "Volume remoto bloccato da questo dispositivo (es. smartphone/cuffie)",
+            musicTimeToggleTitle: "Clicca per alternare durata totale / tempo rimanente",
+            musicShuffleTitle: "Riproduzione casuale (Shuffle)",
+            musicPrevTitle: "Precedente (o riavvia se > 3s)",
+            musicPlayTitle: "Play / Pausa",
+            musicNextTitle: "Brano successivo",
+            musicLoopTitle: "Modalità Loop (Off / Playlist / Brano)",
+            userPresets: {
+                mute_btn_on: "[Pulsante Muto premuto]",
+                mute_btn_off: "[Pulsante Muto rilasciato]",
+                ambient_noise: "[Suono/Rumore ambientale]"
+            },
+            axlPresets: {
+                startup: () => "Pronto all'azione, capo. In ascolto sui sensori.",
+                mute_on: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore.`,
+                mute_off: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Microfono riattivato. Sono di nuovo in ascolto.`,
+                mute_status: () => "Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite il pulsante MIC).",
+                ws_reconnecting: () => "Tentativo di riconnessione WebSocket in corso...",
+                sec_locked_info: ({ mode }) => `Sicurezza bloccata su ${mode}. Solo l'Owner con verifica vocale può sbloccare il sistema.`,
+                sec_locked_denied: ({ mode }) => `Azione rifiutata: sicurezza bloccata su ${mode}. Solo l'Owner tramite comando vocale può sbloccare.`,
+                sec_mode_activated: ({ mode }) => `Modalità ${mode} attivata e bloccata. Verifica biometrica vocale attiva.`
+            }
+        },
+        en: {
+            telemBtnTitle: "Open hardware telemetry selector",
+            telemHeader: "HARDWARE TELEMETRY:",
+            telemServer: "🖥️ Master Server",
+            telemSlave: "💻 Slave PC",
+            telemKiosk: "📱 Android Kiosk",
+            telemClose: "✕ Close Telemetry",
+            telemCloseTitle: "Close Telemetry",
+            telemKioskTitleActive: "View Android Kiosk device hardware telemetry",
+            telemKioskTitleDisabled: "Available only inside the Android Kiosk app (disabled on PC browser)",
+            wsOnlineTitle: "Status: Connected to Master Server via WebSocket",
+            wsConnectingTitle: "Status: Connecting to Master Server...",
+            wsOfflineTitle: "Status: Offline. Click to reconnect immediately",
+            modeHeaderUnlocked: "SET SECURITY (VOICE LOCK):",
+            modeHeaderLocked: "SECURITY STATUS (LOCK ACTIVE):",
+            modeFriendly: "FRIENDLY (Free Access)",
+            modeRestrict: "RESTRICT (Owner & Friends)",
+            modeParanoid: "PARANOID (Only Owner)",
+            modeLockMsg: (m) => `🔒 Security locked on ${m}. Only the Owner can unlock by voice.`,
+            modeBadgeTitleUnlocked: "Click to inspect or lock security to Restrict or Paranoid",
+            modeBadgeTitleLocked: (m) => `Security locked on ${m}. Click to inspect status. Unlock allowed by Owner via voice only.`,
+            modeOptTitleCurrentFriendly: "Current mode: FRIENDLY (Free Access)",
+            modeOptTitleSet: (m) => `Click to set and lock to ${m}`,
+            modeOptTitleActiveLocked: (m) => `ACTIVE mode: ${m} (Locked by biometric security)`,
+            modeOptTitleLockedOther: "Option locked: changes allowed only by Owner via voice",
+            settingsBtnTitle: "A-X-L Quick Tools & Controls",
+            settingsHeader: "A-X-L // TOOLS & CONTROLS:",
+            settingReload: "Reload UI",
+            settingIp: "Configure / Master IP Info",
+            settingIpPrompt: "Configure Master Server Host / IP Address:",
+            settingReconnect: "Reconnect WebSocket",
+            settingSubtitlesOn: "Transcription: ON",
+            settingSubtitlesOff: "Transcription: OFF",
+            settingLang: "UI Language: ENG",
+            settingLangTitle: "Click to switch to Italian (ITA)",
+            settingKillKiosk: "Stop Kiosk & Mic",
+            killKioskTitleActive: "Stop the Kiosk app and immediately release the background microphone",
+            killKioskTitleDisabled: "Available only inside the Android Kiosk app (to stop microphone and process)",
+            fullscreenTitle: "Fullscreen",
+            micActive: "MIC: ACTIVE",
+            micMuted: "MIC: MUTE",
+            micUnlockHint: "(CLICK TO UNLOCK)",
+            micTitleOffline: "Master Server disconnected (WS Offline): click to reconnect.",
+            micTitleMuted: "Microphone muted. Click to re-enable voice listening.",
+            micTitleActive: "Mute microphone listening (Can only be unmuted by clicking here)",
+            askTitleOffline: "Master Server disconnected (WS Offline): click to reconnect.",
+            askTitleStop: "Abort and return to Standby",
+            askTitleMuted: "Microphone muted: unlock the MUTE button first to enable voice requests.",
+            askTitleFriendly: "Ask a question without saying the wake-word",
+            askTitleProtected: "Ask a question without wake-word (voice verification still active)",
+            musicReopenTitle: "Open A-X-L Music Player",
+            musicCloseTitle: "Pause music and close player",
+            musicNoTrack: "No track",
+            musicUnknownTrack: "Unknown track",
+            musicSourceSonos: "Active source: Sonos LAN (Spotify)",
+            musicSourceSpotify: "Active source: Spotify Connect",
+            musicSourceOffline: "Source disconnected",
+            musicDeviceTitle: "Active Spotify Connect device",
+            musicDisconnected: "Disconnected",
+            musicTrackOffline: "N/A — Disconnected",
+            musicArtistOffline: "Master offline • Reconnecting...",
+            musicVolSupported: "Device volume",
+            musicVolUnsupported: "Remote volume locked by this device (e.g. smartphone/headphones)",
+            musicTimeToggleTitle: "Click to toggle total duration / remaining time",
+            musicShuffleTitle: "Shuffle playback",
+            musicPrevTitle: "Previous (or restart if > 3s)",
+            musicPlayTitle: "Play / Pause",
+            musicNextTitle: "Next track",
+            musicLoopTitle: "Loop mode (Off / Playlist / Track)",
+            userPresets: {
+                mute_btn_on: "[Mute button pressed]",
+                mute_btn_off: "[Mute button released]",
+                ambient_noise: "[Ambient sound/noise]"
+            },
+            axlPresets: {
+                startup: () => "Ready for action, boss. Listening on sensors.",
+                mute_on: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Understood, going on mute. Remember you can only unmute me by pressing the button on the visor.`,
+                mute_off: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Microphone reactivated. I am listening again.`,
+                mute_status: () => "Mute mode active. Audio sensors disabled (unlock allowed only via the MIC button).",
+                ws_reconnecting: () => "Attempting WebSocket reconnection...",
+                sec_locked_info: ({ mode }) => `Security locked on ${mode}. Only the Owner can unlock the system via voice verification.`,
+                sec_locked_denied: ({ mode }) => `Action denied: security locked on ${mode}. Only the Owner can unlock via voice command.`,
+                sec_mode_activated: ({ mode }) => `${mode} mode activated and locked. Biometric voice verification active.`
+            }
+        }
+    };
+
+    function t(key) {
+        const pack = UI_STRINGS[uiLang] || UI_STRINGS.it;
+        return pack[key] !== undefined ? pack[key] : UI_STRINGS.it[key];
+    }
+
+    function setUserPresetTranscript(presetKey) {
+        lastUserPresetKey = presetKey;
+        const pack = UI_STRINGS[uiLang] || UI_STRINGS.it;
+        const text = (pack.userPresets && pack.userPresets[presetKey]) || "";
+        if (userTranscript && text) {
+            userTranscript.textContent = `"${text}"`;
+        }
+    }
+
+    function setAxlPresetReply(presetKey, params = {}) {
+        lastAxlPreset = { key: presetKey, params };
+        const pack = UI_STRINGS[uiLang] || UI_STRINGS.it;
+        const fn = pack.axlPresets && pack.axlPresets[presetKey];
+        if (typeof fn === "function" && axlReply) {
+            fitAxlReplyText(fn(params));
+        }
+    }
     let currentBubbleQuote = "";
     let currentBubbleCategory = "";
     let lastBubbleChangeTime = 0;
@@ -233,7 +456,8 @@
         if (clockTime) clockTime.textContent = `${hh}:${mm}:${ss}`;
 
         const options = { weekday: "short", day: "2-digit", month: "short", year: "numeric" };
-        if (clockDate) clockDate.textContent = now.toLocaleDateString("it-IT", options).toUpperCase();
+        const locale = (uiLang === "en") ? "en-GB" : "it-IT";
+        if (clockDate) clockDate.textContent = now.toLocaleDateString(locale, options).replace(/,/g, "").toUpperCase();
     }
     setInterval(updateClock, 500);
     updateClock();
@@ -312,11 +536,11 @@
         if (isAndroidKiosk) {
             settingOptKillKiosk.disabled = false;
             settingOptKillKiosk.classList.remove("disabled-muted");
-            settingOptKillKiosk.title = "Arresta l'app Kiosk e rilascia subito il microfono in background";
+            settingOptKillKiosk.title = t("killKioskTitleActive");
         } else {
             settingOptKillKiosk.disabled = true;
             settingOptKillKiosk.classList.add("disabled-muted");
-            settingOptKillKiosk.title = "Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)";
+            settingOptKillKiosk.title = t("killKioskTitleDisabled");
         }
     }
 
@@ -331,11 +555,11 @@
             if (isKiosk) {
                 telemOptKiosk.disabled = false;
                 telemOptKiosk.classList.remove("disabled-muted");
-                telemOptKiosk.title = "Visualizza telemetria hardware del dispositivo Android Kiosk (A33)";
+                telemOptKiosk.title = t("telemKioskTitleActive");
             } else {
                 telemOptKiosk.disabled = true;
                 telemOptKiosk.classList.add("disabled-muted");
-                telemOptKiosk.title = "Disponibile solo all'interno dell'app Android Kiosk (disattivato da browser PC)";
+                telemOptKiosk.title = t("telemKioskTitleDisabled");
             }
         }
 
@@ -413,7 +637,7 @@
                 window.AXLKiosk.showIpConfig();
             } else {
                 const currentHost = window.location.host;
-                const newHost = prompt("Configura Host / Indirizzo IP del Master Server:", currentHost);
+                const newHost = prompt(t("settingIpPrompt"), currentHost);
                 if (newHost && newHost.trim() && newHost.trim() !== currentHost) {
                     window.location.href = `${window.location.protocol}//${newHost.trim()}/ui`;
                 }
@@ -428,7 +652,7 @@
             closeSettingsPopup();
             connectWebSocket();
             if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Tentativo di riconnessione WebSocket in corso...");
+                setAxlPresetReply("ws_reconnecting");
             }
         });
     }
@@ -446,15 +670,15 @@
         body.classList.toggle("subtitles-hidden", subtitlesHidden);
         if (settingOptSubtitlesLabel) {
             settingOptSubtitlesLabel.textContent = subtitlesHidden
-                ? "Trascrizione: OFF"
-                : "Trascrizione: ON";
+                ? t("settingSubtitlesOff")
+                : t("settingSubtitlesOn");
         }
         if (settingOptSubtitles) {
             settingOptSubtitles.classList.toggle("active", subtitlesHidden);
         }
         if (body.classList.contains("music-active")) {
             requestAnimationFrame(() => {
-                setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+                setMusicMarqueeText(musicTrackTitle, currentMusicData.track || t("musicUnknownTrack"));
                 setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
                 setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
             });
@@ -474,14 +698,98 @@
         });
     }
 
+    function updateSecurityBadgeTitle() {
+        if (!secModeBadge) return;
+        if (securityMode === "friendly") {
+            secModeBadge.title = t("modeBadgeTitleUnlocked");
+        } else {
+            secModeBadge.title = t("modeBadgeTitleLocked")(securityMode.toUpperCase());
+        }
+    }
+
+    function applyUiLanguage(nextLang, { persist = false, notifyServer = false } = {}) {
+        const normalized = (String(nextLang || "").toLowerCase().trim() === "en") ? "en" : "it";
+        uiLang = normalized;
+        document.documentElement.lang = uiLang;
+
+        if (persist) {
+            hasSavedLocalLang = true;
+            try {
+                localStorage.setItem("axl_ui_lang", uiLang);
+            } catch (_) {}
+        }
+
+        // 1. Telemetry dropdown
+        if (telemBtn) telemBtn.title = t("telemBtnTitle");
+        if (telemPopupHeader) telemPopupHeader.textContent = t("telemHeader");
+        if (telemOptServerLabel) telemOptServerLabel.textContent = t("telemServer");
+        if (telemOptSlaveLabel) telemOptSlaveLabel.textContent = t("telemSlave");
+        if (telemOptKioskLabel) telemOptKioskLabel.textContent = t("telemKiosk");
+        if (telemOptCloseLabel) telemOptCloseLabel.textContent = t("telemClose");
+        if (telemCloseBtn) telemCloseBtn.title = t("telemCloseTitle");
+
+        // 2. Settings dropdown & Fullscreen
+        if (settingsBtn) settingsBtn.title = t("settingsBtnTitle");
+        if (settingsPopupHeader) settingsPopupHeader.textContent = t("settingsHeader");
+        if (settingOptReloadLabel) settingOptReloadLabel.textContent = t("settingReload");
+        if (settingOptIpLabel) settingOptIpLabel.textContent = t("settingIp");
+        if (settingOptReconnectLabel) settingOptReconnectLabel.textContent = t("settingReconnect");
+        if (settingOptSubtitlesLabel) {
+            settingOptSubtitlesLabel.textContent = subtitlesHidden ? t("settingSubtitlesOff") : t("settingSubtitlesOn");
+        }
+        if (settingOptLangLabel) settingOptLangLabel.textContent = t("settingLang");
+        if (settingOptLang) settingOptLang.title = t("settingLangTitle");
+        if (settingOptKillKioskLabel) settingOptKillKioskLabel.textContent = t("settingKillKiosk");
+        if (fullscreenBtn) fullscreenBtn.title = t("fullscreenTitle");
+
+        // 3. Date, Kiosk tooltips, Security Mode, Mute/Ask buttons, Connection tooltip
+        updateClock();
+        updateKioskUI();
+        syncModePopupUI();
+        updateSecurityBadgeTitle();
+        updateMuteUI(isMuted, { preservePresetReply: true });
+        updateAskButton();
+
+        if (connStatus) {
+            if (connectionState === "online") connStatus.title = t("wsOnlineTitle");
+            else if (connectionState === "connecting") connStatus.title = t("wsConnectingTitle");
+            else connStatus.title = t("wsOfflineTitle");
+        }
+
+        // 4. Music player tooltips & empty/disconnected texts
+        if (musicReopenBadge) musicReopenBadge.title = t("musicReopenTitle");
+        if (musicCloseBtn) musicCloseBtn.title = t("musicCloseTitle");
+        if (musicDevicePill) musicDevicePill.title = t("musicDeviceTitle");
+        if (musicTimeTot) musicTimeTot.title = t("musicTimeToggleTitle");
+        if (musicBtnShuffle) musicBtnShuffle.title = t("musicShuffleTitle");
+        if (musicBtnPrev) musicBtnPrev.title = t("musicPrevTitle");
+        if (musicBtnPlay) musicBtnPlay.title = t("musicPlayTitle");
+        if (musicBtnNext) musicBtnNext.title = t("musicNextTitle");
+        if (musicBtnLoop) musicBtnLoop.title = t("musicLoopTitle");
+        if (!currentMusicData.track && musicTrackTitle) {
+            musicTrackTitle.textContent = t("musicNoTrack");
+        }
+
+        // 5. Re-render active UI preset transcript/reply if currently displayed
+        if (lastUserPresetKey) {
+            setUserPresetTranscript(lastUserPresetKey);
+        }
+        if (lastAxlPreset && currentState !== "SPEAKING") {
+            setAxlPresetReply(lastAxlPreset.key, lastAxlPreset.params);
+        }
+
+        if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "SET_UI_LANGUAGE", lang: uiLang }));
+        }
+    }
+
     if (settingOptLang) {
         settingOptLang.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
+            const nextLang = (uiLang === "it") ? "en" : "it";
+            applyUiLanguage(nextLang, { persist: true, notifyServer: true });
             closeSettingsPopup();
-            if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Lingua interfaccia: ENG (Default). Switch ITA/ENG attivo nelle prossime versioni.");
-            }
         });
     }
 
@@ -586,6 +894,7 @@
 
     function updateConnectionStatus(state) {
         if (!connStatus) return;
+        connectionState = state;
         isServerConnected = (state === "online");
         body.classList.toggle("server-offline", !isServerConnected);
         if (muteBtn) muteBtn.classList.toggle("server-offline", !isServerConnected);
@@ -594,16 +903,16 @@
         if (state === "online") {
             connStatus.className = "brand-conn-line conn-online";
             if (connStatusText) connStatusText.textContent = "WS: ONLINE";
-            connStatus.title = "Stato: Connesso al Master Server via WebSocket";
+            connStatus.title = t("wsOnlineTitle");
         } else if (state === "connecting") {
             connStatus.className = "brand-conn-line conn-connecting";
             if (connStatusText) connStatusText.textContent = "WS: CONNECTING";
-            connStatus.title = "Stato: Connessione in corso al Master Server...";
+            connStatus.title = t("wsConnectingTitle");
         } else {
             stopServerMiniTelemLoop();
             connStatus.className = "brand-conn-line conn-offline";
             if (connStatusText) connStatusText.textContent = "WS: OFFLINE";
-            connStatus.title = "Stato: Offline. Clicca per riconnettere subito";
+            connStatus.title = t("wsOfflineTitle");
             renderServerMiniTelemetryOffline();
             if (isTelemetryActive) {
                 renderOfflineTelemetry(telemetryTarget);
@@ -611,7 +920,7 @@
             handleMusicDisconnect();
         }
 
-        updateMuteUI(isMuted);
+        updateMuteUI(isMuted, { preservePresetReply: true });
     }
 
     function scheduleReconnect() {
@@ -649,6 +958,9 @@
                         document.documentElement.classList.remove("client-kiosk", "client-mobile");
                         document.documentElement.classList.add("client-desktop");
                     }
+                }
+                if (msg.ui_language) {
+                    applyUiLanguage(msg.ui_language, { persist: true, notifyServer: false });
                 }
                 if (msg.security_mode) updateSecurityMode(msg.security_mode);
                 if (msg.state) setVisorState(msg.state);
@@ -719,10 +1031,30 @@
                 updateBiometrics(msg);
                 break;
 
+            case "UI_LANGUAGE":
+                if (msg.lang) applyUiLanguage(msg.lang, { persist: true, notifyServer: false });
+                break;
+
             case "TRANSCRIPT":
                 resetInactivityTimer();
-                if (msg.user_text && userTranscript) userTranscript.textContent = `"${msg.user_text}"`;
-                if (msg.axl_text && axlReply) fitAxlReplyText(msg.axl_text);
+                if (msg.preset_key === "mute_on") {
+                    setUserPresetTranscript("mute_btn_on");
+                    setAxlPresetReply("mute_on", { dogTag: msg.dog_tag || "" });
+                } else if (msg.preset_key === "mute_off") {
+                    setUserPresetTranscript("mute_btn_off");
+                    setAxlPresetReply("mute_off", { dogTag: msg.dog_tag || "" });
+                } else if (msg.preset_key === "ambient_noise") {
+                    setUserPresetTranscript("ambient_noise");
+                } else {
+                    if (msg.user_text && userTranscript) {
+                        lastUserPresetKey = null;
+                        userTranscript.textContent = `"${msg.user_text}"`;
+                    }
+                    if (msg.axl_text && axlReply) {
+                        lastAxlPreset = null;
+                        fitAxlReplyText(msg.axl_text);
+                    }
+                }
                 break;
 
             case "SECURITY_MODE":
@@ -857,6 +1189,8 @@
                 els.badge.textContent = "NODE: KIOSK // OFFLINE";
             } else if (isServerNode) {
                 els.badge.textContent = "NODE: MASTER // OFFLINE";
+            } else if (tgt === "slave" || tgt === "fedora") {
+                els.badge.textContent = "NODE: SLAVE // OFFLINE";
             } else {
                 els.badge.textContent = `NODE: [${tgt.toUpperCase()}] // OFFLINE`;
             }
@@ -869,7 +1203,7 @@
             if (els.cpuUsage) els.cpuUsage.textContent = "N/A";
             if (els.cpuTemp) els.cpuTemp.textContent = "N/A";
             if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "SOC:";
-            if (els.cpuFreq) els.cpuFreq.textContent = "Exynos 1280";
+            if (els.cpuFreq) els.cpuFreq.textContent = "N/A";
             if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "STATUS:";
             if (els.cpuCores) els.cpuCores.textContent = "OFFLINE";
             if (els.cpuBar) {
@@ -1088,7 +1422,7 @@
             if (els.title) els.title.textContent = "KIOSK TELEMETRY";
             if (els.badge) {
                 els.badge.className = "badge badge-telem-online";
-                els.badge.textContent = "NODE: KIOSK // GALAXY A33";
+                els.badge.textContent = "NODE: KIOSK // LIVE";
             }
             const battTemp = data.battery_temp || 30.0;
             const battPct = (data.battery_pct !== undefined && data.battery_pct >= 0) ? data.battery_pct : 88;
@@ -1099,7 +1433,7 @@
             if (els.cpuUsage) els.cpuUsage.textContent = `${kioskCpu}%`;
             if (els.cpuTemp) els.cpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
             if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "SOC:";
-            if (els.cpuFreq) els.cpuFreq.textContent = data.soc_name || "Exynos 1280";
+            if (els.cpuFreq) els.cpuFreq.textContent = data.soc_name || "ARM SoC";
             if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "CORES:";
             if (els.cpuCores) els.cpuCores.textContent = `${data.cpu_cores || 8} Cores`;
             if (els.cpuBar) {
@@ -1131,7 +1465,7 @@
                 els.gpuList.innerHTML = `
                     <div class="telem-gpu-item">
                         <div class="telem-gpu-top">
-                            <span class="telem-gpu-name">Li-Ion 5000 mAh</span>
+                            <span class="telem-gpu-name">Li-Ion Battery</span>
                             <span class="telem-gpu-badge">${chargeLabel} // ${battPct}%</span>
                         </div>
                         <div class="telem-meter-track">
@@ -1163,7 +1497,13 @@
         }
         if (els.badge) {
             els.badge.className = "badge badge-telem-online";
-            els.badge.textContent = isServerNode ? "NODE: MASTER // LIVE" : `NODE: [${tgt.toUpperCase()}] // LIVE`;
+            if (isServerNode) {
+                els.badge.textContent = "NODE: MASTER // LIVE";
+            } else if (tgt === "slave" || tgt === "fedora") {
+                els.badge.textContent = "NODE: SLAVE // LIVE";
+            } else {
+                els.badge.textContent = `NODE: [${tgt.toUpperCase()}] // LIVE`;
+            }
         }
 
         // Restore standard PC / Server Node card titles and labels
@@ -1618,7 +1958,7 @@
             askBtn.classList.add("server-offline");
             if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.ask;
             if (askBtnLabel) askBtnLabel.textContent = "ASK: OFFLINE";
-            askBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
+            askBtn.title = t("askTitleOffline");
             return;
         }
 
@@ -1631,7 +1971,7 @@
             askBtn.classList.add("ask-stop");
             if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.stop;
             if (askBtnLabel) askBtnLabel.textContent = "STOP";
-            askBtn.title = "Interrompi e ritorna in Standby";
+            askBtn.title = t("askTitleStop");
             return;
         }
 
@@ -1644,15 +1984,15 @@
             askBtn.classList.add("disabled-muted");
             if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.askOff;
             if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
-            askBtn.title = "Microfono disattivato: sblocca prima il pulsante MUTE per abilitare le richieste vocali.";
+            askBtn.title = t("askTitleMuted");
         } else {
             askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted");
             if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.ask;
             if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
             askBtn.title = (securityMode === "friendly"
-                ? "Fai una domanda senza dire la wake-word"
-                : "Fai una domanda senza wake-word (verifica vocale ancora attiva)");
+                ? t("askTitleFriendly")
+                : t("askTitleProtected"));
         }
     }
 
@@ -1725,22 +2065,25 @@
         const isFriendly = (securityMode === "friendly");
 
         if (modeHeader) {
-            modeHeader.textContent = isFriendly ? "IMPOSTA SICUREZZA (BLOCCO VOCALE):" : "STATO SICUREZZA (BLOCCO ATTIVO):";
+            modeHeader.textContent = isFriendly ? t("modeHeaderUnlocked") : t("modeHeaderLocked");
         }
 
         if (modeLockMsg) {
             modeLockMsg.style.display = isFriendly ? "none" : "block";
-            modeLockMsg.textContent = `🔒 Sicurezza bloccata su ${securityMode.toUpperCase()}. Solo l'Owner a voce può sbloccare.`;
+            modeLockMsg.textContent = t("modeLockMsg")(securityMode.toUpperCase());
         }
 
         const btnMap = [
-            { btn: modeOptFriendly, mode: "friendly" },
-            { btn: modeOptRestrict, mode: "restrict" },
-            { btn: modeOptParanoid, mode: "paranoid" }
+            { btn: modeOptFriendly, mode: "friendly", labelKey: "modeFriendly" },
+            { btn: modeOptRestrict, mode: "restrict", labelKey: "modeRestrict" },
+            { btn: modeOptParanoid, mode: "paranoid", labelKey: "modeParanoid" }
         ];
 
-        btnMap.forEach(({ btn, mode }) => {
+        btnMap.forEach(({ btn, mode, labelKey }) => {
             if (!btn) return;
+            const textSpan = btn.querySelector(".mode-opt-text");
+            if (textSpan) textSpan.textContent = t(labelKey);
+
             const isCurrent = (securityMode === mode);
             btn.classList.toggle("active-mode", isCurrent);
 
@@ -1749,9 +2092,9 @@
                 btn.disabled = false;
                 btn.classList.remove("mode-btn-locked", "active-locked");
                 if (isCurrent) {
-                    btn.title = "Modalità corrente: FRIENDLY (Accesso Libero)";
+                    btn.title = t("modeOptTitleCurrentFriendly");
                 } else {
-                    btn.title = `Clicca per impostare e bloccare su ${mode.toUpperCase()}`;
+                    btn.title = t("modeOptTitleSet")(mode.toUpperCase());
                 }
             } else {
                 // In restrict or paranoid mode, all options are grayed out (disabled/locked)
@@ -1759,9 +2102,9 @@
                 btn.classList.add("mode-btn-locked");
                 btn.classList.toggle("active-locked", isCurrent);
                 if (isCurrent) {
-                    btn.title = `Modalità ATTIVA: ${mode.toUpperCase()} (Bloccata da sicurezza biometrica)`;
+                    btn.title = t("modeOptTitleActiveLocked")(mode.toUpperCase());
                 } else {
-                    btn.title = "Opzione bloccata: modifica consentita solo all'Owner a voce";
+                    btn.title = t("modeOptTitleLockedOther");
                 }
             }
         });
@@ -1778,12 +2121,11 @@
         if (securityMode === "friendly") {
             secModeBadge.className = "badge badge-friendly mode-unlocked";
             if (secModeLabel) secModeLabel.textContent = "MODE: FRIENDLY";
-            secModeBadge.title = "Clicca per visualizzare o bloccare la sicurezza su Restrict o Paranoid";
         } else {
             secModeBadge.className = `badge badge-${securityMode} mode-locked`;
             if (secModeLabel) secModeLabel.textContent = `🔒 MODE: ${securityMode.toUpperCase()}`;
-            secModeBadge.title = `Sicurezza ${securityMode.toUpperCase()} bloccata. Clicca per visualizzare lo stato. Sblocco possibile solo dall'Owner a voce.`;
         }
+        updateSecurityBadgeTitle();
     }
 
     if (secModeBadge) {
@@ -1804,7 +2146,7 @@
                     secModeBadge.classList.add("open");
 
                     if (securityMode !== "friendly" && axlReply) {
-                        fitAxlReplyText(`Sicurezza bloccata su ${securityMode.toUpperCase()}. Solo l'Owner con verifica vocale può sbloccare il sistema.`);
+                        setAxlPresetReply("sec_locked_info", { mode: securityMode.toUpperCase() });
                     }
                 }
             }
@@ -1818,7 +2160,7 @@
 
             if (securityMode !== "friendly") {
                 if (axlReply) {
-                    fitAxlReplyText(`Azione rifiutata: sicurezza bloccata su ${securityMode.toUpperCase()}. Solo l'Owner tramite comando vocale può sbloccare.`);
+                    setAxlPresetReply("sec_locked_denied", { mode: securityMode.toUpperCase() });
                 }
                 return;
             }
@@ -1833,7 +2175,7 @@
                     }));
                 }
                 if (axlReply) {
-                    fitAxlReplyText(`Modalità ${targetMode.toUpperCase()} attivata e bloccata. Verifica biometrica vocale attiva.`);
+                    setAxlPresetReply("sec_mode_activated", { mode: targetMode.toUpperCase() });
                 }
             } else if (targetMode === "friendly") {
                 closeModePopup();
@@ -1852,7 +2194,7 @@
     // ==========================================================================
     // 8. TACTICAL MUTE CONTROLLER (Physical / UI Button Unlock Requirement)
     // ==========================================================================
-    function updateMuteUI(muted) {
+    function updateMuteUI(muted, { preservePresetReply = false } = {}) {
         isMuted = !!muted;
         updateAskButton();
         if (!muteBtn) return;
@@ -1861,8 +2203,8 @@
             muteBtn.classList.add("server-offline");
             muteBtn.classList.remove("muted");
             if (muteBtnIcon) muteBtnIcon.innerHTML = isMuted ? HUD_BTN_ICONS.micOff : HUD_BTN_ICONS.mic;
-            if (muteBtnLabel) muteBtnLabel.textContent = isMuted ? "MIC: MUTO" : "MIC: OFFLINE";
-            muteBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
+            if (muteBtnLabel) muteBtnLabel.textContent = isMuted ? t("micMuted") : "MIC: OFFLINE";
+            muteBtn.title = t("micTitleOffline");
             updateSpeechBubble();
             return;
         }
@@ -1871,15 +2213,15 @@
         muteBtn.classList.toggle("muted", isMuted);
         if (isMuted) {
             if (muteBtnIcon) muteBtnIcon.innerHTML = HUD_BTN_ICONS.micOff;
-            if (muteBtnLabel) muteBtnLabel.innerHTML = 'MIC: MUTO <span class="mute-sub-hint">(CLICCA PER SBLOCCARE)</span>';
-            muteBtn.title = "Microfono disattivato. Clicca per riattivare l'ascolto vocale.";
-            if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite il pulsante MIC).");
+            if (muteBtnLabel) muteBtnLabel.innerHTML = `${t("micMuted")} <span class="mute-sub-hint">${t("micUnlockHint")}</span>`;
+            muteBtn.title = t("micTitleMuted");
+            if (!preservePresetReply && axlReply && currentState !== "SPEAKING" && !(lastAxlPreset && lastAxlPreset.key === "mute_on")) {
+                setAxlPresetReply("mute_status");
             }
         } else {
             if (muteBtnIcon) muteBtnIcon.innerHTML = HUD_BTN_ICONS.mic;
-            if (muteBtnLabel) muteBtnLabel.textContent = "MIC: ATTIVO";
-            muteBtn.title = "Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)";
+            if (muteBtnLabel) muteBtnLabel.textContent = t("micActive");
+            muteBtn.title = t("micTitleActive");
         }
         updateSpeechBubble();
     }
@@ -1897,7 +2239,8 @@
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({
                     type: "TOGGLE_MUTE",
-                    muted: newMuted
+                    muted: newMuted,
+                    lang: uiLang
                 }));
             }
         });
@@ -2703,8 +3046,8 @@
         if (musicSourcePill) {
             musicSourcePill.classList.remove("is-offline");
             musicSourcePill.title = currentMusicData.source === "sonos_lan"
-                ? "Sorgente attiva: Sonos LAN (Spotify)"
-                : "Sorgente attiva: Spotify Connect";
+                ? t("musicSourceSonos")
+                : t("musicSourceSpotify");
         }
         if (musicStatusPill) {
             musicStatusPill.classList.remove("offline");
@@ -2717,7 +3060,7 @@
         if (musicDeviceName) {
             musicDeviceName.textContent = currentMusicData.device_name || "Spotify";
         }
-        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || t("musicUnknownTrack"));
         if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
         if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
         applyMusicThemeColors(currentMusicData.theme_colors || null);
@@ -2763,8 +3106,8 @@
             volRow.hidden = !volSupported;
             volRow.classList.toggle("vol-disabled", !volSupported);
             volRow.title = volSupported
-                ? "Volume dispositivo"
-                : "Volume remoto bloccato da questo dispositivo (es. smartphone/cuffie)";
+                ? t("musicVolSupported")
+                : t("musicVolUnsupported");
         }
         if (musicVolSlider) {
             musicVolSlider.disabled = !volSupported;
@@ -2790,7 +3133,7 @@
         currentMusicData.playing = false;
         if (musicSourcePill) {
             musicSourcePill.classList.add("is-offline");
-            musicSourcePill.title = "Sorgente disconnessa";
+            musicSourcePill.title = t("musicSourceOffline");
         }
         if (musicStatusPill) {
             musicStatusPill.classList.remove("paused");
@@ -2798,9 +3141,9 @@
         }
         if (musicStatusText) musicStatusText.textContent = "OFFLINE";
         if (musicDevicePill) musicDevicePill.classList.add("offline");
-        if (musicDeviceName) musicDeviceName.textContent = "Disconnesso";
-        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, "N/A — Disconnesso");
-        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, "Master offline • Riconnessione...");
+        if (musicDeviceName) musicDeviceName.textContent = t("musicDisconnected");
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, t("musicTrackOffline"));
+        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, t("musicArtistOffline"));
         if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, "N/A");
         if (musicArtImg) musicArtImg.hidden = true;
         if (musicArtFallback) musicArtFallback.hidden = false;
@@ -3025,7 +3368,7 @@
 
         window.addEventListener("resize", () => {
             if (!body.classList.contains("music-active")) return;
-            setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+            setMusicMarqueeText(musicTrackTitle, currentMusicData.track || t("musicUnknownTrack"));
             setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
             setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
         });
@@ -3041,6 +3384,7 @@
 
     // Start everything
     applySubtitlesVisibility(subtitlesHidden);
+    applyUiLanguage(uiLang);
     initMusicPlayerControls();
     connectWebSocket();
     initVideoAvatar();

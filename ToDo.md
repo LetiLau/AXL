@@ -325,8 +325,14 @@ Spotify integra nativamente il protocollo **Spotify Connect**, accessibile via s
 ---
 
 #### NOTE FUTURE & OTTIMIZZAZIONI POST-SVILUPPO
-- [ ] **Cambio Lingua UI dall'Ingranaggio Cyberpunk (Settings Dropdown):**
-  - Implementazione del selettore lingua (IT / EN) dal menu rapido a comparsa (#setting-opt-lang) con persistenza delle preferenze su localStorage / SharedPreferences Kiosk.
+- [x] **Cambio Lingua UI dall'Ingranaggio Cyberpunk (Settings Dropdown):**
+  - Implementato selettore lingua (`ITA` / `ENG`) dal menu rapido (`#setting-opt-lang`) con persistenza su `localStorage` e sincronizzazione WebSocket (`SET_UI_LANGUAGE` / `UI_LANGUAGE`) verso il Master Server e gli altri client UI.
+  - Traduzione dinamica di menu telemetria, data, menu `MODE` (`Accesso Libero` / `Free Access`, `Owner & Amici` / `Owner & Friends`, `Solo Owner` / `Only Owner`), impostazioni, tasto `MIC` (`ATTIVO`/`ACTIVE`, `MUTO`/`MUTE`), trascrizioni di sistema (`[Pulsante Muto premuto]` / `[Mute button pressed]`, `[Suono/Rumore ambientale]` / `[Ambient sound/noise]`) e risposte predefinite di A-X-L legate alle interazioni UI.
+  - Mantenuti rigorosamente in inglese gli elementi tattici HUD (`A-X-L TACTICAL AI`, `WS: ONLINE/OFFLINE`, `TELEM: OFF`, `MODE: ...`, `STANDBY // ...`, barra biometrica `SPEAKER ID` / `CONFIDENCE` / `SECURITY READY`, `ASK ME...`, `HEARD >`) e rimosse le etichette hardcoded `Fedora` / `A33` dalla UI.
+- [ ] **Supporto Multi-Slave Dinamico & Sotto-Menu a Tendina dei Nodi Connessi (`[TELEM: OFF ▾]` → `Slave PC ▸`):**
+  - Abilitare la gestione simultanea di più nodi Slave collegati al Master Server.
+  - Nel menu a tendina della telemetria, cliccando sulla voce `Slave PC` dovrà comparire a destra un sotto-menu a tendina (flyout) che elenca dinamicamente solo gli Slave attualmente disponibili e connessi, permettendo di scegliere quale monitorare.
+  - Questo riduce gli errori e le schermate `N/A` dovute alla selezione di nodi non presenti (poiché si possono cliccare solo gli slave disponibili); se invece uno slave già selezionato si disconnette in seguito, il pannello continuerà a mostrare il fallback `N/A` / `OFFLINE` come ora.
 - [ ] **Integrazioni Cloud APIs Native su Master Server (Google Calendar & Microsoft To Do):**
   - Autenticazione OAuth 2.0 (`credentials.json`) per leggere e sincronizzare gli eventi Google Calendar direttamente su cloud dal ThinkPad.
   - Integrazione API Microsoft Graph / Microsoft To Do (con cui l'app Promemoria nativa di Samsung si sincronizza su Samsung Cloud) per recuperare e aggiornare i promemoria direttamente tramite A-X-L.
