@@ -460,8 +460,15 @@ body.hud-subdued.music-active #pixel-shift-container {
 
 /* Quick Actions & Settings Dropdown Popup */
 .settings-popup {
-    min-width: 260px;
+    min-width: 248px;
     right: 0;
+    padding: 10px;
+    gap: 6px;
+}
+
+.settings-popup .mode-popup-header {
+    font-size: 0.63rem;
+    padding-bottom: 4px;
 }
 
 #settings-btn .hud-icon-svg {
@@ -484,9 +491,11 @@ body.hud-subdued.music-active #pixel-shift-container {
     border-color: rgba(0, 240, 255, 0.22);
     display: flex;
     align-items: center;
-    gap: 11px;
-    font-size: 0.76rem;
-    letter-spacing: 0.03rem;
+    padding: 7.5px 11px;
+    border-radius: 9px;
+    gap: 10px;
+    font-size: 0.73rem;
+    letter-spacing: 0.025rem;
 }
 
 .mode-option-btn.opt-setting:hover {
@@ -497,8 +506,8 @@ body.hud-subdued.music-active #pixel-shift-container {
 }
 
 .setting-opt-svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     stroke: currentColor;
     stroke-width: 2.2;
     fill: none;
@@ -1807,12 +1816,16 @@ body.music-active.telemetry-active .telemetry-panel {
     }
     body.music-active.telemetry-active .music-player-panel {
         width: min(32vw, 256px);
+        min-height: 194px;
+        align-content: space-between;
         padding: 10px 10px;
         column-gap: 8px;
         row-gap: 6px;
     }
     body.music-active.telemetry-active .telemetry-panel {
         width: min(42vw, 340px) !important;
+        min-height: 194px;
+        justify-content: space-between;
         margin-top: 0 !important;
         max-height: 100% !important;
         padding: 6px 8px !important;
@@ -3852,5 +3865,260 @@ body.state-alert .alert-overlay {
     }
     .speech-text {
         font-size: 0.84rem;
+    }
+}
+
+/* ==========================================================================
+   COMPACT MODE: SUBTITLES HIDDEN (Trascrizione: OFF)
+   Hides dialogue-panel, merges biometric-strip + action buttons on 1 row,
+   and expands Music, Telemetry & Dog Visor into the freed vertical space.
+   ========================================================================== */
+html body.subtitles-hidden .dialogue-panel {
+    display: none !important;
+}
+
+html body.subtitles-hidden .hud-footer {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    width: 100% !important;
+}
+
+html body.subtitles-hidden .biometric-strip {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    width: auto !important;
+    padding: 5px 10px !important;
+    gap: 8px !important;
+}
+
+html body.subtitles-hidden .hud-action-bar {
+    order: 2 !important;
+    flex: 0 0 auto !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    width: auto !important;
+    align-self: center !important;
+}
+
+html body.subtitles-hidden .hud-action-bar .badge-mute-btn,
+html body.subtitles-hidden .hud-action-bar .badge-ask-btn {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    min-height: 30px !important;
+    padding: 4px 11px !important;
+    font-size: 0.70rem !important;
+    white-space: nowrap !important;
+}
+
+html body.subtitles-hidden .mute-sub-hint {
+    display: none !important;
+}
+
+body.subtitles-hidden.music-active .music-player-panel {
+    max-height: calc(100vh - 125px);
+}
+body.subtitles-hidden.telemetry-active .telemetry-panel {
+    width: min(52vw, 560px);
+    max-height: calc(100vh - 125px);
+}
+
+@media (max-height: 560px) and (orientation: landscape), (max-height: 500px) {
+    html body.subtitles-hidden .biometric-strip {
+        padding: 4px 8px !important;
+        gap: 6px !important;
+    }
+    html body.subtitles-hidden .bio-label,
+    html body.subtitles-hidden .bio-value {
+        font-size: 0.58rem !important;
+        letter-spacing: 0.03rem !important;
+    }
+    html body.subtitles-hidden .bio-bar-bg {
+        width: 52px !important;
+    }
+    html body.subtitles-hidden .hud-action-bar .badge-mute-btn,
+    html body.subtitles-hidden .hud-action-bar .badge-ask-btn {
+        min-height: 26px !important;
+        padding: 4px 9px !important;
+        font-size: 0.62rem !important;
+        gap: 5px !important;
+    }
+
+    body.subtitles-hidden .visor-core-box {
+        width: min(32vw, calc(100vh - 135px), 190px);
+        height: min(32vw, calc(100vh - 135px), 190px);
+    }
+    body.subtitles-hidden.music-active .visor-core-box,
+    body.subtitles-hidden.telemetry-active .visor-core-box {
+        width: min(26vw, calc(100vh - 145px), 170px);
+        height: min(26vw, calc(100vh - 145px), 170px);
+    }
+    body.subtitles-hidden.music-active.telemetry-active .visor-core-box {
+        width: min(19vw, calc(100vh - 165px), 140px);
+        height: min(19vw, calc(100vh - 165px), 140px);
+    }
+
+    /* Solo Music Card Expanded */
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-player-panel {
+        width: min(36vw, 288px);
+        padding: 14px 15px;
+        column-gap: 11px;
+        row-gap: 10px;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-art-wrap {
+        width: 58px;
+        height: 58px;
+        border-radius: 14px;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-track-title {
+        font-size: 1.04rem;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-track-artist {
+        font-size: 0.86rem;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-track-album {
+        font-size: 0.66rem;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-ctrl-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-ctrl-btn svg {
+        width: 17px;
+        height: 17px;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-play-squircle {
+        width: 46px;
+        height: 42px;
+        border-radius: 15px;
+    }
+    body.subtitles-hidden.music-active:not(.telemetry-active) .music-play-squircle svg {
+        width: 22px;
+        height: 22px;
+    }
+
+    /* Paired Music Card Expanded */
+    html body.subtitles-hidden.music-active.telemetry-active .music-player-panel {
+        width: min(33vw, 264px) !important;
+        min-height: 232px !important;
+        align-content: space-between !important;
+        padding: 12px 11px !important;
+        column-gap: 9px !important;
+        row-gap: 9px !important;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-art-wrap {
+        width: 52px;
+        height: 52px;
+        border-radius: 13px;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-track-title {
+        font-size: 0.92rem;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-track-artist {
+        font-size: 0.78rem;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-track-album {
+        font-size: 0.60rem;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-ctrl-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 11px;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-ctrl-btn svg {
+        width: 16px;
+        height: 16px;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-play-squircle {
+        width: 42px;
+        height: 38px;
+        border-radius: 14px;
+    }
+    body.subtitles-hidden.music-active.telemetry-active .music-play-squircle svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    /* Expanded Telemetry Panels */
+    html body.subtitles-hidden.telemetry-active:not(.music-active) .telemetry-panel {
+        width: min(50vw, 405px) !important;
+        min-height: 225px !important;
+        justify-content: space-between !important;
+        padding: 10px 12px !important;
+    }
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel {
+        width: min(44vw, 354px) !important;
+        min-height: 232px !important;
+        justify-content: space-between !important;
+        padding: 9px 11px !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-header,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-header {
+        margin-bottom: 5px !important;
+        padding-bottom: 4px !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-title,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-title {
+        font-size: 0.76rem !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-grid,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-grid {
+        gap: 6px !important;
+        flex: 1 !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-card,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-card {
+        padding: 6px 9px !important;
+        border-radius: 11px !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-card-header,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-card-header {
+        font-size: 0.56rem !important;
+        margin-bottom: 2px !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-val,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-val {
+        font-size: 1.08rem !important;
+        line-height: 1.1 !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-sub,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-sub {
+        font-size: 0.56rem !important;
+        line-height: 1.15 !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-bar-wrap,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-bar-wrap {
+        height: 4px !important;
+        margin-top: 3px !important;
+    }
+    html body.subtitles-hidden.telemetry-active .telemetry-panel .telem-fan-card,
+    html body.subtitles-hidden.music-active.telemetry-active .telemetry-panel .telem-fan-card {
+        padding: 6px 9px !important;
+    }
+}
+
+@media (max-width: 640px) {
+    html body.subtitles-hidden .hud-footer {
+        flex-direction: column !important;
+        gap: 6px !important;
+    }
+    html body.subtitles-hidden .biometric-strip {
+        width: 100% !important;
+    }
+    html body.subtitles-hidden .hud-action-bar {
+        width: 100% !important;
+        justify-content: stretch !important;
+    }
+    html body.subtitles-hidden .hud-action-bar .badge-mute-btn,
+    html body.subtitles-hidden .hud-action-bar .badge-ask-btn {
+        flex: 1 !important;
     }
 }

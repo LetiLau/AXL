@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=13.1">
+    <link rel="stylesheet" href="style.css?v=13.6">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -150,6 +150,15 @@
                                 <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
                             </svg>
                             <span>Riconnetti WebSocket</span>
+                        </button>
+                        <button type="button" class="mode-option-btn opt-setting" id="setting-opt-subtitles">
+                            <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                                <line x1="6" y1="12" x2="10" y2="12"/>
+                                <line x1="14" y1="12" x2="18" y2="12"/>
+                                <line x1="6" y1="16" x2="14" y2="16"/>
+                            </svg>
+                            <span id="setting-opt-subtitles-label">Trascrizione: ON</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-setting" id="setting-opt-lang">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -464,6 +473,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=13.1"></script>
+    <script src="app.js?v=13.2"></script>
 </body>
 </html>

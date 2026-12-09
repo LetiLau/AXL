@@ -95,6 +95,8 @@
     const settingOptReload = document.getElementById("setting-opt-reload");
     const settingOptIp = document.getElementById("setting-opt-ip");
     const settingOptReconnect = document.getElementById("setting-opt-reconnect");
+    const settingOptSubtitles = document.getElementById("setting-opt-subtitles");
+    const settingOptSubtitlesLabel = document.getElementById("setting-opt-subtitles-label");
     const settingOptLang = document.getElementById("setting-opt-lang");
     const settingOptKillKiosk = document.getElementById("setting-opt-kill-kiosk");
     const muteBtn = document.getElementById("mute-btn");
@@ -428,6 +430,47 @@
             if (axlReply && currentState !== "SPEAKING") {
                 fitAxlReplyText("Tentativo di riconnessione WebSocket in corso...");
             }
+        });
+    }
+
+    let subtitlesHidden = (() => {
+        try {
+            return localStorage.getItem("axl_hide_subtitles") === "1";
+        } catch (_) {
+            return false;
+        }
+    })();
+
+    function applySubtitlesVisibility(hidden) {
+        subtitlesHidden = Boolean(hidden);
+        body.classList.toggle("subtitles-hidden", subtitlesHidden);
+        if (settingOptSubtitlesLabel) {
+            settingOptSubtitlesLabel.textContent = subtitlesHidden
+                ? "Trascrizione: OFF"
+                : "Trascrizione: ON";
+        }
+        if (settingOptSubtitles) {
+            settingOptSubtitles.classList.toggle("active", subtitlesHidden);
+        }
+        if (body.classList.contains("music-active")) {
+            requestAnimationFrame(() => {
+                setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+                setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+                setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
+            });
+        }
+    }
+
+    if (settingOptSubtitles) {
+        settingOptSubtitles.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const nextHidden = !subtitlesHidden;
+            try {
+                localStorage.setItem("axl_hide_subtitles", nextHidden ? "1" : "0");
+            } catch (_) {}
+            applySubtitlesVisibility(nextHidden);
+            closeSettingsPopup();
         });
     }
 
@@ -2983,6 +3026,7 @@
     }
 
     // Start everything
+    applySubtitlesVisibility(subtitlesHidden);
     initMusicPlayerControls();
     connectWebSocket();
     initVideoAvatar();
