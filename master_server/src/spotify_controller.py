@@ -1556,9 +1556,12 @@ class SpotifyController:
         body: Optional[Dict[str, Any]] = None
         if item:
             if item.get("is_context"):
-                body = {"context_uri": item["uri"]}
+                if item.get("kind") == "album" or str(item.get("uri", "")).startswith("spotify:album:"):
+                    body = {"context_uri": item["uri"], "offset": {"position": 0}, "position_ms": 0}
+                else:
+                    body = {"context_uri": item["uri"]}
             else:
-                body = {"uris": [item["uri"]]}
+                body = {"uris": [item["uri"]], "position_ms": 0}
 
         logger.info(
             f"[Spotify Play] Target device_id={device_id} (active={is_active}) | "
