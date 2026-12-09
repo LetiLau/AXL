@@ -6,11 +6,17 @@ Supports commands and subcommands in both English and Italian aliases.
 """
 
 import asyncio
+import datetime
 import logging
 import os
+import platform
 import sys
 import threading
+import time
 from typing import Any, Optional
+
+import httpx
+import psutil
 
 from task_manager import task_manager
 from tts_engine import detect_language
@@ -53,7 +59,7 @@ class ConsoleManager:
         time.sleep(1.0)
 
         print("\n" + "=" * 72)
-        print(" [AXL-CONSOLE] Server Admin Terminal Active (Minecraft-style CLI)")
+        print(f" [AXL-CONSOLE] Server Admin Terminal Active (PID: {os.getpid()} | OS: {platform.system()})")
         print(" Type /help for available admin commands. (Admin privileges enabled)")
         print("=" * 72 + "\n", flush=True)
 
@@ -225,9 +231,12 @@ class ConsoleManager:
                 self.stream_manager.stop_speech()
                 print("[Console] Vocal speech aborted immediately.")
 
-            # 11. STATUS
+            # 11. STATUS & PID
             elif cmd_name in ["/status", "/info", "/stato"]:
                 self._print_status()
+
+            elif cmd_name == "/pid":
+                self._print_pid()
 
             # 12. CLEAR SCREEN
             elif cmd_name in ["/clear", "/cls"]:
@@ -259,6 +268,48 @@ class ConsoleManager:
                         print(f"[Console] Gemini memory: {turns}/{brain.max_history_turns} turns ({msg_count} messages) in text_history.")
                     else:
                         print("[Console] Usage: /memory [status | clear]")
+
+            # 14. BRAIN / MODEL ROUTING & QUOTA
+            elif cmd_name in ["/brain", "/model"]:
+                brain = self.stream_manager.brain
+                if not brain:
+                    print("[Console] Error: Brain is not initialized.")
+                elif not args_str.strip():
+                    self._print_brain_status()
+                else:
+                    desc = brain.set_mode(args_str)
+                    print(f"[Console] Brain mode updated at runtime -> {desc}")
+
+            elif cmd_name == "/quota":
+                self._print_quota()
+
+            # 15. LOG LEVEL
+            elif cmd_name in ["/loglevel", "/log"]:
+                lvl_arg = args_str.strip().lower()
+                level_map = {
+                    "debug": logging.DEBUG,
+                    "info": logging.INFO,
+                    "warning": logging.WARNING,
+                    "warn": logging.WARNING,
+                    "error": logging.ERROR,
+                    "critical": logging.CRITICAL,
+                }
+                if not lvl_arg:
+                    cur_lvl = logging.getLevelName(logging.getLogger().level)
+                    print(f"[Console] Current log level: {cur_lvl}")
+                elif lvl_arg in level_map:
+                    logging.getLogger().setLevel(level_map[lvl_arg])
+                    print(f"[Console] Log level updated to: {logging.getLevelName(level_map[lvl_arg])}")
+                else:
+                    print("[Console] Usage: /loglevel <debug | info | warning | error>")
+
+            # 16. CONNECTED CLIENTS & SLAVE STATUS
+            elif cmd_name == "/clients":
+                await self._print_clients()
+
+            # 17. UPTIME & PROCESS RESOURCES
+            elif cmd_name == "/uptime":
+                self._print_uptime()
 
             else:
                 print(f"[Console] Unknown command '{cmd_name}'. Type /help for available commands.")
@@ -587,6 +638,7 @@ class ConsoleManager:
         print("\n" + "=" * 55)
         print(" A-X-L CORE STATUS (Admin Inspection)")
         print("=" * 55)
+        print(f" * Process PID:       {os.getpid()} ({platform.system()})")
         print(f" * Security Mode:     {sec_mode.upper()}")
         print(f" * Microphone State:  {'MUTED' if self.stream_manager.is_muted else 'ACTIVE (Listening)'}")
         print(f" * Telemetry HUD:     {'ON (' + self.stream_manager.telemetry_target.upper() + ')' if self.stream_manager.telemetry_active else 'OFF'}")
@@ -594,6 +646,115 @@ class ConsoleManager:
         print(f" * Connected Visors:  {ui_count} screen(s) -> {', '.join(node_tags) if node_tags else 'None'}")
         print(f" * Voice Profiles:    {', '.join(profiles) if profiles else 'None'}")
         print("=" * 55 + "\n")
+
+    def _print_pid(self):
+        pid = os.getpid()
+        sys_name = platform.system()
+        kill_hint = f"taskkill /PID {pid} /F" if os.name == "nt" else f"kill {pid}"
+        print(
+            f"[Console] Process PID: {pid} | OS: {sys_name} {platform.release()} "
+            f"| Python {platform.python_version()} | Terminate cmd: `{kill_hint}`"
+        )
+
+    def _print_brain_status(self):
+        brain = self.stream_manager.brain
+        if not brain:
+            print("[Console] Error: Brain is not initialized.")
+            return
+        st = brain.get_brain_status()
+        providers = ", ".join(st["registered_providers"])
+        print("\n" + "=" * 55)
+        print(" A-X-L COGNITIVE BRAIN STATUS")
+        print("=" * 55)
+        print(f" * Active Provider:   {st['provider'].upper()} (available: {providers})")
+        print(f" * Routing Mode:      {st['mode']}")
+        print(f" * Active Model:      {st['active_model']}")
+        print(f" * Fast Default:      {st['default_fast']} (thinking: {st['fast_thinking']})")
+        print(f" * Smart Default:     {st['default_pro']} (thinking: {st['smart_thinking']})")
+        if st["cooldowns"]:
+            cd_str = ", ".join(f"{m} ({sec}s)" for m, sec in st["cooldowns"].items())
+            print(f" * Active Cooldowns:  {cd_str}")
+        else:
+            print(" * Active Cooldowns:  None")
+        print(" * Switch runtime:    /brain <auto | smart | fast | model_id>")
+        print("=" * 55 + "\n")
+
+    def _print_quota(self):
+        brain = self.stream_manager.brain
+        if not brain:
+            print("[Console] Error: Brain is not initialized.")
+            return
+        rep = brain.get_quota_report()
+        print("\n" + "=" * 72)
+        print(f" A-X-L API QUOTA MONITOR (Provider: {rep['provider'].upper()} | Date: {rep['date']})")
+        print(" Note: Tracked locally since process start (resets at midnight).")
+        print("=" * 72)
+        for row in rep["models"]:
+            rpm_str = f"{row['rpm_used']}/{row['rpm_limit']}" if row["rpm_limit"] else f"{row['rpm_used']}"
+            rpd_str = f"{row['rpd_used']}/{row['rpd_limit']}" if row["rpd_limit"] else f"{row['rpd_used']}"
+            tok_str = f"in={row['input_tokens']} out={row['output_tokens']}"
+            cd_str = f" [COOLDOWN {row['cooldown_sec']}s]" if row["cooldown_sec"] > 0 else ""
+            rl_str = f" | 429s={row['rate_limit_hits']}" if row["rate_limit_hits"] > 0 else ""
+            print(f" * {row['model']:<24} RPM: {rpm_str:<7} RPD: {rpd_str:<9} {tok_str}{rl_str}{cd_str}")
+        print("=" * 72 + "\n")
+
+    async def _print_clients(self):
+        ac = self.stream_manager.active_client
+        ac_str = f"{ac.client.host}:{ac.client.port}" if (ac and ac.client) else "Offline"
+
+        slave_url = os.environ.get("AXL_SLAVE_URL", "http://127.0.0.1:8001")
+        slave_status = f"Offline ({slave_url})"
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                resp = await client.get(f"{slave_url}/health")
+                if resp.status_code == 200:
+                    slave_status = f"Online ({slave_url})"
+                else:
+                    slave_status = f"HTTP {resp.status_code} ({slave_url})"
+        except Exception:
+            pass
+
+        print("\n" + "=" * 62)
+        print(" A-X-L CONNECTED CLIENTS & NODES")
+        print("=" * 62)
+        print(f" * Audio Stream (/ws/audio): {ac_str}")
+        print(f" * Slave PC Node:            {slave_status}")
+        ui_info = self.stream_manager.ui_client_info
+        print(f" * WebSocket UI Clients:     {len(ui_info)}")
+        for ws, info in ui_info.items():
+            tag = info.get("node_tag", "UNKNOWN")
+            if info.get("is_kiosk_service"):
+                role = "Kiosk Service"
+            elif info.get("is_kiosk"):
+                role = "Android Kiosk"
+            else:
+                role = "Browser / Tablet"
+            peer = f"{ws.client.host}:{ws.client.port}" if getattr(ws, "client", None) else "unknown"
+            print(f"   - [{tag}] {role:<16} @ {peer}")
+        print("=" * 62 + "\n")
+
+    def _print_uptime(self):
+        started_mono = getattr(self.stream_manager, "started_at_mono", None)
+        started_wall = getattr(self.stream_manager, "started_at_wall", None)
+        if started_mono is not None:
+            elapsed = int(max(0, time.monotonic() - started_mono))
+            hours, rem = divmod(elapsed, 3600)
+            mins, secs = divmod(rem, 60)
+            up_str = f"{hours}h {mins}m {secs}s"
+        else:
+            up_str = "unknown"
+        start_dt = (
+            datetime.datetime.fromtimestamp(started_wall).strftime("%Y-%m-%d %H:%M:%S")
+            if started_wall is not None
+            else "unknown"
+        )
+        proc = psutil.Process(os.getpid())
+        rss_mb = proc.memory_info().rss / (1024 * 1024)
+        cpu_pct = proc.cpu_percent(interval=0.05)
+        print(
+            f"[Console] Uptime: {up_str} (started {start_dt}) | PID: {os.getpid()} "
+            f"| RAM (RSS): {rss_mb:.1f} MB | CPU: {cpu_pct:.1f}% | Python {platform.python_version()}"
+        )
 
     def _print_help(self):
         print("\n--- ADMIN CONSOLE COMMANDS (Minecraft-style) ---")
@@ -609,6 +770,12 @@ class ConsoleManager:
         print(" /spotify <subcmd>        : Spotify Connect & Sonos control (status | devices | play <q> [--on <spk>] | pause | next | prev | loop [track|context|off] | vol <0-100>)")
         print(" /audio <status|kick>     : Inspects or disconnects the active audio stream client")
         print(" /status                  : Shows system health, connected screens, and biometric profiles")
+        print(" /pid                     : Shows Master Server PID, OS info, and external terminate command")
+        print(" /brain [mode|model]      : Shows or switches brain mode at runtime (auto | smart | fast | <model_id>)")
+        print(" /quota                   : Shows locally tracked RPM/RPD/tokens & active 429 cooldowns")
+        print(" /loglevel [level]        : Shows or sets runtime log verbosity (debug | info | warning | error)")
+        print(" /clients                 : Lists connected audio, UI WebSocket clients (with IP), and Slave PC status")
+        print(" /uptime                  : Shows server uptime, start time, PID, and process RAM/CPU usage")
         print(" /stop                    : Stops A-X-L vocal speech immediately (/halt, /zitto)")
         print(" /clear_memory            : Clears Gemini conversational memory & resets session (/forget, /memory clear)")
         print(" /clear                   : Clears the terminal screen")

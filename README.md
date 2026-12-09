@@ -315,3 +315,7 @@ Phase 4 introduces visual feedback and workstation orchestration:
   - Standalone lightweight daemon running on Fedora or Windows workstations on port `8001`.
   - Exposes real-time hardware telemetry (`psutil`: CPU load, RAM usage, storage, thermal sensors, battery status).
   - Handles authenticated automation webhooks (`/execute`) for commands like `lock_screen`, `sleep`, `mute`, and application launching triggered by A-X-L.
+- **Server Admin Console (`master_server/src/console_manager.py`):**
+  - Interactive Minecraft-style terminal REPL running alongside the Master Server for power users and debugging (`/help`, `/status`, `/ask`, `/speak`, `/mode`, `/mute`, `/unmute`, `/telem`, `/spotify`, `/tasks`, `/calendar`, `/audio`, `/memory`, `/clear_memory`).
+  - Displays the Master Server `PID` and OS at startup, inside `/status`, and via `/pid` (which prints the cross-platform `PID`, OS/Python version, and the exact external terminate command such as `kill <PID>` on Linux/macOS or `taskkill /PID <PID> /F` on Windows).
+  - Runtime power-user inspection and control: `/brain [auto|smart|fast|<model>]` (live model/routing switch without editing `.env`), `/quota` (local per-model RPM/RPD/token tracking & active `429` cooldowns), `/loglevel [debug|info|warning|error]`, `/clients` (audio link, connected UI WebSockets with peer IP, and Slave PC health), and `/uptime` (server uptime, PID, and process RAM/CPU usage).

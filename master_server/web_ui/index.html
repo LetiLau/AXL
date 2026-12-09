@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=13.6">
+    <link rel="stylesheet" href="style.css?v=13.8">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -359,11 +359,21 @@
             <aside id="music-player-panel" class="music-player-panel" hidden>
                 <div class="music-top-bar">
                     <div class="music-pills-left">
+                        <span id="music-source-pill" class="music-source-badge" title="Sorgente attiva: Spotify Connect">
+                            <svg class="music-source-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.62.62 0 0 1-.86.21c-2.36-1.44-5.33-1.77-8.83-.97a.62.62 0 1 1-.28-1.22c3.83-.87 7.12-.5 9.76 1.12.3.18.39.57.21.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.7-1.66-6.82-2.14-10.02-1.17a.78.78 0 1 1-.45-1.49c3.65-1.11 8.18-.57 11.28 1.33.37.23.48.71.26 1.07zm.11-2.83C14.67 8.95 9.32 8.77 6.23 9.71a.94.94 0 1 1-.54-1.8c3.55-1.08 9.46-.87 13.19 1.34a.94.94 0 0 1-.97 1.62z"/>
+                            </svg>
+                        </span>
                         <span id="music-status-pill" class="music-live-pill">
                             <span class="music-eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
                             <span id="music-status-text">LIVE</span>
                         </span>
-                        <span id="music-device-pill" class="music-device-pill" title="Dispositivo Spotify Connect attivo">🔊 Speaker</span>
+                        <span id="music-device-pill" class="music-device-pill" title="Dispositivo Spotify Connect attivo">
+                            <svg id="music-device-icon" class="music-device-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M17,22H7q-0.82,0-1.41-0.59T5,20V4Q5,3.17 5.59,2.59T7,2H17q0.82,0 1.41,0.59T19,4V20q0,0.82-0.59,1.41T17,22Zm0-2V4H7V20H17ZM13.41,8.41Q14,7.82 14,7T13.41,5.59T12,5T10.59,5.59Q10,6.18 10,7t0.59,1.41T12,9t1.41-0.59Zm1.41,9.41Q16,16.65 16,15t-1.17-2.83T12,11T9.18,12.18T8,15t1.18,2.82T12,19t2.83-1.18Zm-4.24-1.41Q10,15.83 10,15t0.59-1.41T12,13t1.41,0.59Q14,14.18 14,15t-0.59,1.41T12,17t-1.41-0.59ZM7,4V20V4Z"/>
+                            </svg>
+                            <span id="music-device-name" class="music-device-name">Speaker</span>
+                        </span>
                     </div>
                     <button type="button" id="music-close-btn" class="music-icon-mini" title="Ferma musica e chiudi player">✕</button>
                 </div>
@@ -473,6 +483,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=13.2"></script>
+    <script src="app.js?v=13.8"></script>
 </body>
 </html>

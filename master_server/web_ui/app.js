@@ -2406,8 +2406,10 @@
     const musicMiniLabel = document.getElementById("music-mini-label");
     const musicCloseBtn = document.getElementById("music-close-btn");
     const musicStatusPill = document.getElementById("music-status-pill");
+    const musicSourcePill = document.getElementById("music-source-pill");
     const musicStatusText = document.getElementById("music-status-text");
     const musicDevicePill = document.getElementById("music-device-pill");
+    const musicDeviceName = document.getElementById("music-device-name");
     const musicArtImg = document.getElementById("music-art-img");
     const musicArtFallback = document.getElementById("music-art-fallback");
     const musicTrackTitle = document.getElementById("music-track-title");
@@ -2698,6 +2700,12 @@
         if (wasMusicActive !== showCard || prevPlaying !== isPlaying) {
             updateSpeechBubble();
         }
+        if (musicSourcePill) {
+            musicSourcePill.classList.remove("is-offline");
+            musicSourcePill.title = currentMusicData.source === "sonos_lan"
+                ? "Sorgente attiva: Sonos LAN (Spotify)"
+                : "Sorgente attiva: Spotify Connect";
+        }
         if (musicStatusPill) {
             musicStatusPill.classList.remove("offline");
             musicStatusPill.classList.toggle("paused", !isPlaying);
@@ -2705,8 +2713,9 @@
         if (musicStatusText) {
             musicStatusText.textContent = isPlaying ? "LIVE" : "PAUSED";
         }
-        if (musicDevicePill) {
-            musicDevicePill.textContent = currentMusicData.device_name ? `🔊 ${currentMusicData.device_name}` : "🔊 Spotify";
+        if (musicDevicePill) musicDevicePill.classList.remove("offline");
+        if (musicDeviceName) {
+            musicDeviceName.textContent = currentMusicData.device_name || "Spotify";
         }
         if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
         if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
@@ -2779,12 +2788,17 @@
     function renderMusicOfflineUI() {
         if (!musicPanel || !currentMusicData.track) return;
         currentMusicData.playing = false;
+        if (musicSourcePill) {
+            musicSourcePill.classList.add("is-offline");
+            musicSourcePill.title = "Sorgente disconnessa";
+        }
         if (musicStatusPill) {
             musicStatusPill.classList.remove("paused");
             musicStatusPill.classList.add("offline");
         }
         if (musicStatusText) musicStatusText.textContent = "OFFLINE";
-        if (musicDevicePill) musicDevicePill.textContent = "🔌 Disconnesso";
+        if (musicDevicePill) musicDevicePill.classList.add("offline");
+        if (musicDeviceName) musicDeviceName.textContent = "Disconnesso";
         if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, "N/A — Disconnesso");
         if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, "Master offline • Riconnessione...");
         if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, "N/A");

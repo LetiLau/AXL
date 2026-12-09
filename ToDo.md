@@ -246,6 +246,12 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
       - Collegamento e gestione casse esterne Bluetooth o via jack AUX / auricolari (configurazione audio sink, prevenzione loopback acustico tra casse e microfono A33).
     * Integrazione Spotify & Smart Apps:
       - Supporto comandi vocali A-X-L per avvio playlist/brani Spotify (via Spotify Connect, Web API, o local daemon).
+    * **Espansione Multi-Sorgente Music Player (Analisi Fattibilità Futura):**
+      - **Musica Locale (Master ThinkPad &/o Galaxy A33 Kiosk) — Fattibilità ALTA (100%):** Riproduzione diretta di MP3/FLAC/OGG locali via `mpv`/`ffplay` su Master o streaming su Kiosk; zero dipendenze cloud/API, zero rate limit, funziona anche offline con estrazione metadati/copertine ID3.
+      - **YouTube Music — Fattibilità MEDIA-ALTA (Non Ufficiale):** Nessuna API REST pubblica ufficiale Google, ma integrabile tramite `ytmusicapi` (ricerca, playlist, libreria) + `yt-dlp` / `mpv` oppure bridge MPRIS sul PC.
+      - **Qobuz — Fattibilità MEDIA (Bridge Locale / Non Ufficiale):** Accesso API ufficiali chiuso a terze parti piccole; controllabile localmente su Sonos/UPnP (già supportato dal router LAN) oppure su PC Linux tramite MPRIS D-Bus (`playerctl`) / wrapper non ufficiali.
+      - **Apple Music — Fattibilità BASSA / LIMITATA:** MusicKit richiede Apple Developer Program a pagamento ($99/anno) e non offre un controllo remoto universale cross-device su Linux/speaker come Spotify Connect (gestibile solo localmente via MediaSession su Android o AppleScript/MPRIS su desktop).
+      - **Indicatore Sorgente UI (`#music-source-pill`):** Icona sorgente dedicata nel Music Player (attualmente Spotify) predisposta per cambiare dinamicamente icona in base al provider attivo (`source`).
 16. [ ] **Gestione A33**: volume, sveglie?, timer e relative ui se necessarie
 
 -------------------
@@ -482,7 +488,7 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
 
 ### Selettore Manuale Brain Mode (`AUTO` / `SMART` / `FAST`)
 - [ ] **Web UI (`index.html` / `app.js`):** aggiungere selettore a 3 modalità (`AUTO`, `SMART`, `FAST`) nel menu ⚙️ (o nell'header) sincronizzato via WebSocket tra tutti i client.
-- [ ] **Console Admin (`console_manager.py`):** aggiungere comando `/model auto | smart | fast` (o nome modello specifico) collegato a `GeminiBrain.set_model()`.
+- [x] **Console Admin (`console_manager.py`):** aggiunto comando `/brain` (`/model`) `auto | smart | fast | <model_id>` a runtime, più `/quota`, `/loglevel`, `/clients`, `/uptime` e `/pid`.
 - [ ] **Backend (`main.py` / `brain_gemini.py`):** gestire il messaggio WebSocket `SET_BRAIN_MODE` e inviare lo stato corrente `brain_mode` all'apertura della UI.
 
 ---
@@ -497,3 +503,12 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
   - Usare **Groq API (`whisper-large-v3-turbo`)** di default sulle macchine con poca RAM/CPU (es. ThinkPad 8 GB), evitando di caricare `faster-whisper` in memoria (0 MB RAM, wake-word `openWakeWord` sempre locale).
   - Prevedere una catena di **fallback** automatica (fallback immediato su Gemini multimodal già attivo se Groq fallisce o manca la chiave; eventuali ulteriori fallback da definire in seguito).
 - [ ] **Integrazione con il selettore Lingua UI (`IT` / `EN`):** collegare la lingua scelta nell'interfaccia come lingua di default del server (per guidare il `prompt` iniziale di Whisper/Groq e le risposte di fallback in caso di errore/ambiguità, pur lasciando il riconoscimento bilingue ITA/ENG).
+
+---
+
+### Integrazione Voce A-X-L → Antigravity Agent Bridge
+- [ ] **Input vocale per Antigravity:** usare A-X-L (voce/console) come interfaccia per inviare task e istruzioni operative ad Antigravity senza dover digitare o usare il microfono dell'app.
+- [ ] **Memoria dedicata & Trigger intenzionale (anti-falsi positivi):**
+  - Mantenere una memoria conversazionale separata e dedicata per i task Antigravity (isolata dalla normale chat di A-X-L).
+  - Attivare l'instradamento verso Antigravity **solo** quando l'utente esprime un intento d'azione esplicito (es. *"fai questo con Antigravity"*, *"chiedi ad Antigravity di..."*), evitando di attivarlo per domande informative (es. *"cos'è Antigravity?"*).
+- [ ] **Compatibilità multi-provider (`/brain` e `/quota`):** registrare Antigravity come provider aggiuntivo in `GeminiBrain` / router così `/brain` e `/quota` possano mostrarne stato, modalità e utilizzo insieme a Gemini.

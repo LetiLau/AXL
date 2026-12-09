@@ -1341,6 +1341,25 @@ body.music-active.telemetry-active .telemetry-panel {
     min-width: 0;
 }
 
+.music-source-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.music-source-svg {
+    width: 15px;
+    height: 15px;
+    color: var(--music-c1);
+    opacity: 0.92;
+    transition: color 0.5s ease;
+}
+
+.music-source-badge.is-offline .music-source-svg {
+    color: #ff6b81;
+}
+
 .music-live-pill {
     display: inline-flex;
     align-items: center;
@@ -1400,6 +1419,11 @@ body.music-active.telemetry-active .telemetry-panel {
 }
 
 .music-device-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
     font-family: 'Rajdhani', sans-serif;
     font-size: 0.78rem;
     font-weight: 600;
@@ -1408,6 +1432,22 @@ body.music-active.telemetry-active .telemetry-panel {
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 999px;
     padding: 3px 10px;
+}
+
+.music-device-svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    color: var(--music-c1);
+    transition: color 0.5s ease;
+}
+
+.music-device-pill.offline .music-device-svg {
+    color: #ff6b81;
+}
+
+.music-device-name {
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1896,6 +1936,10 @@ body.music-active.telemetry-active .telemetry-panel {
         width: min(19vw, calc(100vh - 215px), 120px);
         height: min(19vw, calc(100vh - 215px), 120px);
     }
+    body.music-active .music-source-svg {
+        width: 13px;
+        height: 13px;
+    }
     body.music-active .music-live-pill {
         padding: 2px 7px;
         font-size: 0.56rem;
@@ -1903,6 +1947,11 @@ body.music-active.telemetry-active .telemetry-panel {
     body.music-active .music-device-pill {
         padding: 2px 7px;
         font-size: 0.68rem;
+        gap: 4px;
+    }
+    body.music-active .music-device-svg {
+        width: 11px;
+        height: 11px;
     }
     body.music-active .music-icon-mini {
         width: 25px;

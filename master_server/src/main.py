@@ -87,6 +87,8 @@ class StreamManager:
     """Manages audio streaming sessions, pipeline dispatching, and background task routing."""
 
     def __init__(self):
+        self.started_at_mono: float = time.monotonic()
+        self.started_at_wall: float = time.time()
         self.audio_buffer = AudioRingBuffer(capacity_seconds=10.0, sample_rate=16000)
         self.pipeline: Optional[AudioPipeline] = None
         self.verifier: Optional[SpeakerVerifier] = None

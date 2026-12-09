@@ -54,6 +54,15 @@ MODEL_COOLDOWN_SECONDS = float(os.getenv("GEMINI_MODEL_COOLDOWN_SEC", "60"))
 FAST_REQUEST_TIMEOUT_SEC = float(os.getenv("GEMINI_FAST_TIMEOUT_SEC", "15"))
 SMART_REQUEST_TIMEOUT_SEC = float(os.getenv("GEMINI_SMART_TIMEOUT_SEC", "25"))
 
+# Reference free-tier rate/daily limits per model (tracked locally since Google AI Studio exposes no live usage API)
+FREE_TIER_LIMITS: Dict[str, Dict[str, int]] = {
+    "gemini-4-hydrogen": {"rpm": 5, "rpd": 20},
+    "gemini-3.8-flash": {"rpm": 5, "rpd": 20},
+    "gemini-3.6-flash": {"rpm": 5, "rpd": 20},
+    "gemini-3.5-flash-lite": {"rpm": 15, "rpd": 500},
+    "gemini-3.1-flash-lite": {"rpm": 15, "rpd": 500},
+}
+
 # Compiled regex rules for zero-cost Easy vs Deep/Coding/Exam model escalation
 _FORCE_PRO_RE = re.compile(
     r"\b(usa\s+(?:pro|hydrogen)|modalit[aà]\s+(?:pro|hydrogen)|ragiona\s+bene|pensaci\s+bene|domanda\s+difficile|risposta\s+dettagliata)\b",
@@ -288,9 +297,13 @@ class GeminiBrain:
 
         self.client = genai.Client(api_key=self.api_key)
         self.active_chat = None
+        self.active_provider: str = "gemini"
+        self.registered_providers: List[str] = ["gemini"]
         self._current_model = DEFAULT_FLASH_MODEL
         self._manual_model_override: Optional[str] = None
         self._model_cooldowns: Dict[str, float] = {}
+        self._usage_date: datetime.date = datetime.date.today()
+        self._usage_stats: Dict[str, Dict[str, Any]] = {}
         # Conversational memory kept strictly in lightweight text format to prevent
         # multi-audio re-encoding latency, 429 quota exhaustion, and cross-turn audio confusion.
         self.text_history: List[types.Content] = []
@@ -443,6 +456,129 @@ class GeminiBrain:
             logger.info(f"Model switched dynamically to: {target_model}")
             self._reset_chat_session(model=target_model)
 
+    def _ensure_usage_entry(self, model_name: str) -> Dict[str, Any]:
+        """Ensures daily usage tracking entry exists and resets counters at midnight."""
+        today = datetime.date.today()
+        if today != self._usage_date:
+            self._usage_stats.clear()
+            self._usage_date = today
+        if model_name not in self._usage_stats:
+            self._usage_stats[model_name] = {
+                "requests_today": 0,
+                "timestamps_60s": [],
+                "input_tokens_today": 0,
+                "output_tokens_today": 0,
+                "rate_limit_hits": 0,
+            }
+        return self._usage_stats[model_name]
+
+    def _record_usage(self, model_name: str, response: Any = None) -> None:
+        """Records a completed API request and token counts (if reported by SDK) for /quota."""
+        entry = self._ensure_usage_entry(model_name)
+        now = time.monotonic()
+        entry["requests_today"] += 1
+        entry["timestamps_60s"] = [ts for ts in entry["timestamps_60s"] if now - ts < 60.0]
+        entry["timestamps_60s"].append(now)
+
+        usage = getattr(response, "usage_metadata", None)
+        if usage is not None:
+            entry["input_tokens_today"] += int(getattr(usage, "prompt_token_count", 0) or 0)
+            entry["output_tokens_today"] += int(getattr(usage, "candidates_token_count", 0) or 0)
+
+    def _record_rate_limit(self, model_name: str) -> None:
+        """Records a 429/503/RESOURCE_EXHAUSTED event for /quota."""
+        entry = self._ensure_usage_entry(model_name)
+        entry["rate_limit_hits"] += 1
+
+    def set_mode(self, mode_or_model: str) -> str:
+        """
+        Switches routing mode or pinned model at runtime without restarting or editing .env.
+        Accepts 'auto', 'smart'/'pro', 'fast'/'flash'/'lite', or any explicit model ID.
+        """
+        raw = (mode_or_model or "").strip()
+        low = raw.lower()
+        if low in ("", "auto"):
+            self.set_model("")
+            return f"AUTO (Smart: {DEFAULT_PRO_MODEL} | Fast: {DEFAULT_FLASH_MODEL})"
+        if low in ("smart", "pro"):
+            self.set_model(DEFAULT_PRO_MODEL)
+            return f"SMART ({DEFAULT_PRO_MODEL})"
+        if low in ("fast", "flash", "lite"):
+            self.set_model(DEFAULT_FLASH_MODEL)
+            return f"FAST ({DEFAULT_FLASH_MODEL})"
+        self.set_model(raw)
+        return f"CUSTOM ({raw})"
+
+    def get_brain_status(self) -> Dict[str, Any]:
+        """Returns active provider, routing mode, model configuration, and active cooldowns."""
+        override = self._manual_model_override
+        if not override:
+            mode = "AUTO"
+        elif override == DEFAULT_PRO_MODEL:
+            mode = "SMART"
+        elif override == DEFAULT_FLASH_MODEL:
+            mode = "FAST"
+        else:
+            mode = "CUSTOM"
+
+        now = time.monotonic()
+        cooldowns = {
+            m: round(until - now, 1)
+            for m, until in self._model_cooldowns.items()
+            if until > now
+        }
+        return {
+            "provider": self.active_provider,
+            "registered_providers": list(self.registered_providers),
+            "mode": mode,
+            "active_model": self._current_model,
+            "override": override,
+            "default_fast": DEFAULT_FLASH_MODEL,
+            "default_pro": DEFAULT_PRO_MODEL,
+            "smart_thinking": DEFAULT_PRO_THINKING_LEVEL or "default",
+            "fast_thinking": DEFAULT_THINKING_LEVEL or "default",
+            "cooldowns": cooldowns,
+        }
+
+    def get_quota_report(self) -> Dict[str, Any]:
+        """Returns locally tracked per-model request/token counts vs. Free Tier limits."""
+        today = datetime.date.today()
+        if today != self._usage_date:
+            self._usage_stats.clear()
+            self._usage_date = today
+
+        now = time.monotonic()
+        seen_models: List[str] = list(FREE_TIER_LIMITS.keys())
+        for m in list(self._usage_stats.keys()) + list(self._model_cooldowns.keys()):
+            if m not in seen_models:
+                seen_models.append(m)
+
+        rows: List[Dict[str, Any]] = []
+        for m in seen_models:
+            entry = self._usage_stats.get(m, {})
+            ts_list = [ts for ts in entry.get("timestamps_60s", []) if now - ts < 60.0]
+            if m in self._usage_stats:
+                self._usage_stats[m]["timestamps_60s"] = ts_list
+            limits = FREE_TIER_LIMITS.get(m, {})
+            cd_rem = max(0.0, self._model_cooldowns.get(m, 0.0) - now)
+            rows.append({
+                "model": m,
+                "rpm_used": len(ts_list),
+                "rpm_limit": limits.get("rpm"),
+                "rpd_used": entry.get("requests_today", 0),
+                "rpd_limit": limits.get("rpd"),
+                "input_tokens": entry.get("input_tokens_today", 0),
+                "output_tokens": entry.get("output_tokens_today", 0),
+                "rate_limit_hits": entry.get("rate_limit_hits", 0),
+                "cooldown_sec": round(cd_rem, 1),
+            })
+
+        return {
+            "provider": self.active_provider,
+            "date": self._usage_date.isoformat(),
+            "models": rows,
+        }
+
     async def process_text_query(
         self,
         user_text: str,
@@ -557,6 +693,7 @@ class GeminiBrain:
                     self.active_chat.send_message([text_part]),
                     timeout=req_timeout,
                 )
+                self._record_usage(model_name, response)
 
                 raw_output = response.text.strip() if response.text else ""
                 logger.debug(f"[BRAIN RAW OUTPUT] Model: {model_name} | Raw: {raw_output}")
@@ -609,6 +746,7 @@ class GeminiBrain:
                 last_error = exc
                 err_str = str(exc)
                 if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    self._record_rate_limit(model_name)
                     self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
                     next_model = models_to_try[idx + 1] if idx + 1 < len(models_to_try) else None
                     next_msg = f"falling back to '{next_model}'." if next_model else f"no remaining models in '{lane}' lane."
@@ -707,6 +845,7 @@ class GeminiBrain:
                     ),
                     timeout=FAST_REQUEST_TIMEOUT_SEC,
                 )
+                self._record_usage(model_name, response)
                 raw_output = response.text.strip() if response.text else ""
                 logger.debug(f"[AUDIO STT RAW] Model: {model_name} | Raw: {raw_output}")
 
@@ -750,6 +889,7 @@ class GeminiBrain:
                 last_error = exc
                 err_str = str(exc)
                 if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    self._record_rate_limit(model_name)
                     self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
                     logger.warning(f"[AUDIO STT FAILOVER] '{model_name}' hit 429/503, trying fallback...")
                     continue
