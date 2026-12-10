@@ -512,10 +512,15 @@
     const clientEnv = detectClientEnvironment();
     window.axlClient = clientEnv;
 
+    let assignedNodeTag = null;
+
     function updateBrandNodeTag(assignedTag) {
-        if (!brandNodeTag) return;
         if (assignedTag) {
-            brandNodeTag.textContent = assignedTag;
+            assignedNodeTag = assignedTag;
+        }
+        if (!brandNodeTag) return;
+        if (assignedNodeTag) {
+            brandNodeTag.textContent = assignedNodeTag;
             return;
         }
         const isKiosk = Boolean(
@@ -881,6 +886,8 @@
 
         ws.onclose = () => {
             wsDisconnectCount += 1;
+            assignedNodeTag = null;
+            updateBrandNodeTag();
             stopServerMiniTelemLoop();
             updateConnectionStatus("offline");
             scheduleReconnect();

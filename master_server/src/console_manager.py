@@ -723,14 +723,13 @@ class ConsoleManager:
         print(f" * WebSocket UI Clients:     {len(ui_info)}")
         for ws, info in ui_info.items():
             tag = info.get("node_tag", "UNKNOWN")
-            if info.get("is_kiosk_service"):
-                role = "Kiosk Service"
-            elif info.get("is_kiosk"):
-                role = "Android Kiosk"
-            else:
-                role = "Browser / Tablet"
+            role = info.get("device_label") or (
+                "Kiosk Service"
+                if info.get("is_kiosk_service")
+                else ("Android Kiosk" if info.get("is_kiosk") else "Browser")
+            )
             peer = f"{ws.client.host}:{ws.client.port}" if getattr(ws, "client", None) else "unknown"
-            print(f"   - [{tag}] {role:<16} @ {peer}")
+            print(f"   - [{tag}] {role:<24} @ {peer}")
         print("=" * 62 + "\n")
 
     def _print_uptime(self):

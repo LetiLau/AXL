@@ -70,7 +70,8 @@ class AudioStreamService : Service() {
 
     // OkHttp & Sockets
     private val okHttpClient = OkHttpClient.Builder()
-        .pingInterval(10, TimeUnit.SECONDS)
+        .pingInterval(25, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -454,7 +455,7 @@ class AudioStreamService : Service() {
 
                 if (bytesReadTotal == CHUNK_SIZE_BYTES) {
                     val ws = audioWebSocket
-                    if (ws != null) {
+                    if (ws != null && ws.queueSize() < CHUNK_SIZE_BYTES * 50L) {
                         ws.send(buffer.toByteString(0, CHUNK_SIZE_BYTES))
                     }
                 }

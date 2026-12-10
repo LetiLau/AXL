@@ -36,7 +36,7 @@ from spotify_controller import spotify_controller
 from tts_engine import PiperTTSEngine, detect_language, get_default_language
 from stt_engine import STTBackendError, STTEngine
 from telemetry_utils import collect_system_telemetry
-from logging_utils import setup_logging
+from logging_utils import attach_file_logging_to_uvicorn, setup_logging
 from console_manager import ConsoleManager
 from commands import (
     detect_enrollment_intent,
@@ -56,8 +56,64 @@ from commands import (
 THRESHOLD_VAR = float(os.getenv("AXL_SPEAKER_THRESHOLD", "0.48"))  # Configurable via .env, calibrated with tools/calibrate_speaker.py
 WAKEWORD_THRESHOLD = float(os.getenv("AXL_WAKEWORD_THRESHOLD", "0.48"))  # Configurable via .env, prevents false positives
 
-setup_logging(level=logging.INFO)
+setup_logging(level=logging.INFO, log_dir=BASE_DIR / "logs")
 logger = logging.getLogger("AXL-Master")
+
+
+def _classify_ui_device(user_agent: str, is_kiosk: bool = False, is_kiosk_service: bool = False) -> str:
+    """Returns a concise human-readable device/browser label from User-Agent and Kiosk flags."""
+    if is_kiosk_service:
+        return "Kiosk Service"
+    if is_kiosk:
+        return "Android Kiosk"
+
+    ua_lower = (user_agent or "").lower()
+    if not ua_lower:
+        return "Browser"
+
+    if "firefox" in ua_lower:
+        browser = "Firefox"
+    elif "edg/" in ua_lower:
+        browser = "Edge"
+    elif "opr/" in ua_lower or "opera" in ua_lower:
+        browser = "Opera"
+    elif "chrome" in ua_lower:
+        browser = "Chrome"
+    elif "safari" in ua_lower:
+        browser = "Safari"
+    else:
+        browser = ""
+
+    if "ipad" in ua_lower:
+        device = "iPad"
+    elif (
+        "tablet" in ua_lower
+        or "sm-t" in ua_lower
+        or "sm-x" in ua_lower
+        or "lenovo tab" in ua_lower
+        or ("android" in ua_lower and "mobile" not in ua_lower)
+    ):
+        device = "Android Tablet"
+    elif "iphone" in ua_lower or "ipod" in ua_lower:
+        device = "iPhone"
+    elif "android" in ua_lower or "mobile" in ua_lower:
+        device = "Android Phone"
+    elif "windows" in ua_lower:
+        device = "PC (Windows)"
+    elif "macintosh" in ua_lower or "mac os x" in ua_lower:
+        device = "Mac"
+    elif "linux" in ua_lower or "x11" in ua_lower or "fedora" in ua_lower or "ubuntu" in ua_lower:
+        device = "PC (Linux)"
+    else:
+        device = "Browser"
+
+    if browser:
+        if device.endswith(")"):
+            return f"{device[:-1]} / {browser})"
+        if device == "Browser":
+            return browser
+        return f"{device} ({browser})"
+    return device
 
 THINKING_PHRASES_IT = [
     "*pant* Sto elaborando, dammi un secondo...",
@@ -480,7 +536,14 @@ class StreamManager:
         finally:
             logger.info("[MUSIC SYNC] Stopped background Spotify playback poller.")
 
-    async def register_ui(self, websocket: WebSocket, is_kiosk: bool = False, is_kiosk_service: bool = False):
+    async def register_ui(
+        self,
+        websocket: WebSocket,
+        is_kiosk: bool = False,
+        is_kiosk_service: bool = False,
+        device_label: str = "Browser",
+        user_agent: str = "",
+    ):
         """Registers a connected Web UI or Kiosk background service client and sends initial state sync."""
         await websocket.accept()
         self.ui_clients.add(websocket)
@@ -503,10 +566,12 @@ class StreamManager:
             "is_kiosk_service": is_kiosk_service,
             "node_num": node_num,
             "node_tag": node_tag,
+            "device_label": device_label,
+            "user_agent": user_agent,
         }
 
         logger.info(
-            f"UI client attached: [{node_tag}] (is_kiosk={is_kiosk}, service={is_kiosk_service}). "
+            f"UI client attached: [{node_tag}] ({device_label}, is_kiosk={is_kiosk}, service={is_kiosk_service}). "
             f"Active UI clients: {len(self.ui_clients)}"
         )
         sec_mode = self.verifier.security_mode if self.verifier else "friendly"
@@ -1358,6 +1423,7 @@ stream_manager = StreamManager()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    attach_file_logging_to_uvicorn()
     logger.info("Starting A-X-L Master Core...")
     stream_manager.initialize_pipeline()
     if stream_manager._server_heartbeat_task is None or stream_manager._server_heartbeat_task.done():
@@ -1491,8 +1557,8 @@ async def audio_websocket_endpoint(websocket: WebSocket):
                                 "state": "IDLE",
                             })
 
-    except WebSocketDisconnect:
-        logger.info(f"Client disconnected cleanly: {client_host}")
+    except WebSocketDisconnect as exc:
+        logger.info(f"Audio client disconnected: {client_host} (code={exc.code}, reason={exc.reason or 'none'})")
     except Exception as exc:
         logger.error(f"Streaming error: {exc}", exc_info=True)
     finally:
@@ -1503,10 +1569,22 @@ async def audio_websocket_endpoint(websocket: WebSocket):
 async def ui_websocket_endpoint(websocket: WebSocket):
     """WebSocket endpoint serving real-time HUD telemetry, state transitions, and Kiosk intents."""
     client_param = websocket.query_params.get("client", "").lower().strip()
-    ua = websocket.headers.get("user-agent", "").lower()
-    is_kiosk_service = (client_param == "kiosk_service") or ("axl-kiosk-service" in ua)
+    ua_raw = websocket.headers.get("user-agent", "")
+    ua = ua_raw.lower()
+    is_kiosk_service = (
+        (client_param == "kiosk_service")
+        or ("axl-kiosk-service" in ua)
+        or (not client_param and ua.startswith("okhttp/"))
+    )
     is_kiosk = ("axl-kiosk" in ua) or (client_param == "kiosk") or is_kiosk_service
-    await stream_manager.register_ui(websocket, is_kiosk=is_kiosk, is_kiosk_service=is_kiosk_service)
+    device_label = _classify_ui_device(ua_raw, is_kiosk=is_kiosk, is_kiosk_service=is_kiosk_service)
+    await stream_manager.register_ui(
+        websocket,
+        is_kiosk=is_kiosk,
+        is_kiosk_service=is_kiosk_service,
+        device_label=device_label,
+        user_agent=ua_raw,
+    )
     try:
         while True:
             # Accept incoming control signals from UI (e.g. toggle telemetry, target switch)
@@ -1896,10 +1974,13 @@ def _ensure_port_free(port: int = 8000) -> None:
 if __name__ == "__main__":
     _ensure_port_free(8000)
     uvicorn.run(
-        "main:app",
+        app,
         host="0.0.0.0",
         port=8000,
         reload=False,
         workers=1,
+        ws_ping_interval=30.0,
+        ws_ping_timeout=30.0,
+        ws_per_message_deflate=False,
         timeout_graceful_shutdown=3,
     )
