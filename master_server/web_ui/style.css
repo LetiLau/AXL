@@ -1487,9 +1487,10 @@ body.music-active.telemetry-active .telemetry-panel {
     border-radius: 20px;
     overflow: hidden;
     flex-shrink: 0;
-    background: linear-gradient(135deg, rgba(0, 240, 255, 0.22), rgba(0, 102, 255, 0.24));
-    border: 1px solid rgba(0, 240, 255, 0.35);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+    background: linear-gradient(135deg, rgba(var(--music-c1-rgb), 0.22), rgba(var(--music-c2-rgb), 0.24));
+    border: 1.5px solid rgba(var(--music-c1-rgb), 0.45);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), 0 0 12px rgba(var(--music-c1-rgb), 0.16);
+    transition: border-color 0.6s ease, box-shadow 0.6s ease;
     display: flex;
     align-items: center;
     justify-content: center;

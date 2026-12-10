@@ -34,17 +34,23 @@ ENABLE_AUTO_MODEL_ROUTING = os.getenv("GEMINI_AUTO_ROUTING", "true").strip().low
 SMART_LANE_FALLBACKS = [
     DEFAULT_PRO_MODEL,
     "gemini-3.8-flash",
+    "gemini-3.7-flash",
     "gemini-3.6-flash",
 ]
 FAST_LANE_FALLBACKS = [
     DEFAULT_FLASH_MODEL,
-    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3-flash-preview",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
     "gemini-flash-lite-latest",
 ]
 SMART_MODELS_SET = {
     DEFAULT_PRO_MODEL,
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
+    "gemini-3.7-flash",
     "gemini-3.6-flash",
     "gemini-4-neon",
     "gemini-4-argon",
@@ -58,9 +64,11 @@ SMART_REQUEST_TIMEOUT_SEC = float(os.getenv("GEMINI_SMART_TIMEOUT_SEC", "25"))
 FREE_TIER_LIMITS: Dict[str, Dict[str, int]] = {
     "gemini-4-hydrogen": {"rpm": 5, "rpd": 20},
     "gemini-3.8-flash": {"rpm": 5, "rpd": 20},
+    "gemini-3.7-flash": {"rpm": 5, "rpd": 20},
     "gemini-3.6-flash": {"rpm": 5, "rpd": 20},
+    "gemini-3-flash-preview": {"rpm": 5, "rpd": 20},
     "gemini-3.5-flash-lite": {"rpm": 15, "rpd": 500},
-    "gemini-3.1-flash-lite": {"rpm": 15, "rpd": 500},
+    "gemini-3.1-flash-lite-preview": {"rpm": 15, "rpd": 500},
 }
 
 # Compiled regex rules for zero-cost Easy vs Deep/Coding/Exam model escalation
@@ -85,8 +93,9 @@ _HARD_CODING_EXAM_RE = re.compile(
 # Context-aware modular skill matchers (avoid ambiguous bare words like 'loop', 'tempo', 'stop', 'compito')
 _SKILL_MUSIC_RE = re.compile(
     r"\b("
-    r"spotify|sonos|salotto|musica|canzon[ei]|bran[oi]|playlist|album|cantante|artista|"
+    r"spotify|sonos|salotto|musica|music|canzon[ei]|song[s]?|bran[oi]|tracci[ae]|track[s]?|titolo|playlist|album|cantante|singer|artista|artist|"
     r"altoparlant[ei]|speaker|cassa|riproduci|fammi\s+sentire|che\s+canzone|cosa\s+sta\s+suonando|"
+    r"ascolt\w*|suonan\w*|cantan\w*|listening|singing|now\s+playing|what(?:'s|\s+is)\s+(?:playing|on)|"
     r"prossim[ao]\s+(?:brano|canzone|traccia)|(?:brano|canzone|traccia)\s+precedente|"
     r"salta\s+(?:brano|canzone|traccia)|ricomincia\s+(?:la\s+)?(?:canzone|brano|traccia)|"
     r"(?:metti|togli|attiva|disattiva)\s+(?:in\s+|il\s+)?loop|"
@@ -169,7 +178,7 @@ SKILL_PROMPTS: Dict[str, str] = {
         "\nSKILL [MUSIC / SPOTIFY / SONOS]:\n"
         "- Play song/artist/playlist: call `play_music(query, target, kind)` (strip 'di'/'by' from '<song> di <artist>' and expand known artist names; leave `query=''` to transfer playback).\n"
         "- Pause/resume/skip/restart/volume/loop: call `media_control(action, target, volume, repeat_mode)`.\n"
-        "- Visible speakers: `list_music_devices()`. Current track: `get_now_playing()`."
+        "- Visible speakers: `list_music_devices()`. Current track ('cosa sto ascoltando', 'che canzone è', 'chi canta', even with typos/STT errors): ALWAYS call `get_now_playing()`."
     ),
     "weather_air": (
         "\nSKILL [WEATHER & AIR QUALITY]:\n"

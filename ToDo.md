@@ -518,3 +518,10 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
   - Mantenere una memoria conversazionale separata e dedicata per i task Antigravity (isolata dalla normale chat di A-X-L).
   - Attivare l'instradamento verso Antigravity **solo** quando l'utente esprime un intento d'azione esplicito (es. *"fai questo con Antigravity"*, *"chiedi ad Antigravity di..."*), evitando di attivarlo per domande informative (es. *"cos'è Antigravity?"*).
 - [ ] **Compatibilità multi-provider (`/brain` e `/quota`):** registrare Antigravity come provider aggiuntivo in `GeminiBrain` / router così `/brain` e `/quota` possano mostrarne stato, modalità e utilizzo insieme a Gemini.
+
+---
+
+### PRIORITÀ ALTA — FALLBACK GEMINI LIVE API (`EASY_OR_ACTION` / FAST LANE A RPD ILLIMITATI)
+- [ ] **AGGIUNGERE `GEMINI 4 LIVE` / `GEMINI 3 FLASH LIVE` COME FALLBACK EXTRA DELLA FAST LANE (`EASY_OR_ACTION`) QUANDO I MODELLI REST (`3.5-FLASH-LITE`, `3-FLASH`, ECC.) VANNO IN 429 O ESAURISCONO LA QUOTA GIORNALIERA:**
+  - **MODALITÀ SOLO TESTO (`RESPONSE_MODALITIES=["TEXT"]`):** USARE LA LIVE API VIA WEBSOCKET COME BACKEND COGNITIVO PURO, MANTENENDO INTATTI GROQ STT, BIOMETRIA CAM++, FAST-PATH LOCALE E TTS DI A-X-L (DIEGO/BRYCE + `*BARK*`/`*PANT*`/`*GROWL*`).
+  - **SUPPORTO TOOL & RPD ILLIMITATI:** COLLEGARE `REGISTERED_TOOLS` PER ESEGUIRE AZIONI (`EASY_OR_ACTION`: SPOTIFY, CALENDARIO, TIMER, COMANDI SLAVE, ECC.) SFRUTTANDO I LIMITI RPD ILLIMITATI (65K TPM) SENZA TOCCARE I MODELLI SMART/PRO PER RAGIONAMENTI COMPLESSI.

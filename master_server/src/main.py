@@ -689,13 +689,14 @@ class StreamManager:
         enabled = os.getenv("AXL_DUCK_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
         if not enabled or self._duck_state is not None:
             return
-        if not spotify_controller.is_configured() or not spotify_controller.is_authenticated():
-            return
         try:
             pb = self.last_music_state
             now_ms = int(time.time() * 1000)
             if not pb or (now_ms - int(pb.get("timestamp") or 0)) > 5000:
-                pb = await asyncio.to_thread(spotify_controller.get_current_playback)
+                if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+                    pb = await asyncio.to_thread(spotify_controller.get_current_playback)
+                if not pb or not pb.get("track"):
+                    pb = await asyncio.to_thread(spotify_controller.get_sonos_now_playing)
             if not self._should_duck_playback(pb):
                 return
             cur_vol = pb.get("volume_percent")
@@ -706,16 +707,24 @@ class StreamManager:
             if cur_vol <= duck_target:
                 return
             dev_name = pb.get("device_name") or ""
+            sonos_ip = pb.get("sonos_ip") if pb.get("source") == "sonos_lan" else None
             self._duck_state = {
                 "device_id": pb.get("device_id") or "",
                 "device_name": dev_name,
+                "sonos_ip": sonos_ip,
                 "original_volume": cur_vol,
                 "ducked_volume": duck_target,
             }
-            res = await asyncio.to_thread(
-                spotify_controller.control_playback, "set_volume", dev_name or None, duck_target
-            )
-            if res.get("ok"):
+            if sonos_ip:
+                ok_duck = await asyncio.to_thread(
+                    spotify_controller.control_sonos_upnp, sonos_ip, "set_volume", duck_target
+                )
+            else:
+                res = await asyncio.to_thread(
+                    spotify_controller.control_playback, "set_volume", dev_name or None, duck_target
+                )
+                ok_duck = bool(res.get("ok"))
+            if ok_duck:
                 logger.info(f"[AUTO-DUCK] Lowered '{dev_name}' volume {cur_vol}% -> {duck_target}% for voice.")
                 if self._duck_safety_task and not self._duck_safety_task.done():
                     self._duck_safety_task.cancel()
@@ -746,11 +755,18 @@ class StreamManager:
             return
         try:
             dev_name = state.get("device_name") or ""
+            sonos_ip = state.get("sonos_ip")
             orig_vol = int(state.get("original_volume", 50))
-            res = await asyncio.to_thread(
-                spotify_controller.control_playback, "set_volume", dev_name or None, orig_vol
-            )
-            if res.get("ok"):
+            if sonos_ip:
+                ok_rest = await asyncio.to_thread(
+                    spotify_controller.control_sonos_upnp, sonos_ip, "set_volume", orig_vol
+                )
+            else:
+                res = await asyncio.to_thread(
+                    spotify_controller.control_playback, "set_volume", dev_name or None, orig_vol
+                )
+                ok_rest = bool(res.get("ok"))
+            if ok_rest:
                 logger.info(f"[AUTO-DUCK] Restored '{dev_name}' volume -> {orig_vol}%.")
         except Exception as exc:
             logger.debug(f"[AUTO-DUCK] Restore failed: {exc}")
@@ -759,7 +775,7 @@ class StreamManager:
         """Dispatches an asynchronous state event to all connected Web UI clients."""
         if message.get("type") == "STATE_CHANGE":
             st = message.get("state")
-            if st == "LISTENING":
+            if st in ("LISTENING", "SPEAKING"):
                 asyncio.create_task(self.duck_music_for_voice())
             elif st == "IDLE":
                 asyncio.create_task(self.restore_music_ducking())
