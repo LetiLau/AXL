@@ -29,7 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="A-X-L MASTER NON RAGGIUNGIBILE"
+            android:text="A-X-L MASTER UNREACHABLE"
             android:textColor="#FF3B30"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -49,7 +49,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:backgroundTint="#00FFCC"
-            android:text="⚙️ Configura IP Master"
+            android:text="⚙️ Configure Master IP"
             android:textColor="#000000"
             android:textStyle="bold" />
 
@@ -59,7 +59,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Riprova Connessione"
+            android:text="Retry Connection"
             android:textColor="#00FFCC" />
     </LinearLayout>
 
