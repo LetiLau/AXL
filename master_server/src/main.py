@@ -413,9 +413,27 @@ class StreamManager:
         finally:
             logger.info("[TELEMETRY STREAM] Background poller loop terminated.")
 
+    @staticmethod
+    async def _check_internet_reachable(timeout: float = 1.5) -> bool:
+        """Lightweight TCP reachability check without HTTP overhead."""
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection("1.1.1.1", 443),
+                timeout=timeout,
+            )
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+            return True
+        except Exception:
+            return False
+
     async def _server_heartbeat_loop(self):
-        """Broadcasts Master Server telemetry synchronized to each wall-clock second (:000ms)."""
+        """Broadcasts Master Server telemetry synchronized to each wall-clock second (:000ms) and cleans up offline fallback RAM when online."""
         logger.info("[SERVER HEARTBEAT] Started Master Server background telemetry feed (1.0s wall-clock sync).")
+        last_net_check = 0.0
         try:
             while True:
                 await asyncio.sleep(max(0.05, 1.0 - (time.time() % 1.0)))
@@ -428,6 +446,12 @@ class StreamManager:
                         })
                     except Exception as ex:
                         logger.debug(f"[SERVER HEARTBEAT] Error broadcasting: {ex}")
+                if self.tts and self.tts.has_loaded_offline_models():
+                    now_mono = time.monotonic()
+                    if (now_mono - last_net_check) >= 20.0:
+                        last_net_check = now_mono
+                        internet_ok = await self._check_internet_reachable()
+                        self.tts.maybe_cleanup_offline_models(internet_ok)
         except asyncio.CancelledError:
             pass
         finally:
