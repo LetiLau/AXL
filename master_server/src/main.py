@@ -355,36 +355,36 @@ class StreamManager:
         return collect_system_telemetry(node_name="master_server")
 
     async def _telemetry_poll_loop(self):
-        """Background poller that periodically fetches metrics from slave daemon or local server and broadcasts to UI."""
-        logger.info("[TELEMETRY STREAM] Background poller loop started.")
+        """Background poller synchronized to each wall-clock second (:000ms) for real-time telemetry."""
+        logger.info("[TELEMETRY STREAM] Background poller loop started (1.0s wall-clock sync).")
         slave_url = os.environ.get("AXL_SLAVE_URL", "http://127.0.0.1:8001")
         try:
-            while self.telemetry_active:
-                if self.ui_clients:
-                    if self.telemetry_target in ("server", "master"):
-                        await self.broadcast_ui({
-                            "type": "TELEMETRY_UPDATE",
-                            "target": "server",
-                            "data": self._collect_local_telemetry(),
-                        })
-                    elif self.telemetry_target == "kiosk":
-                        if self.last_kiosk_telemetry:
-                            await self.broadcast_ui({
-                                "type": "TELEMETRY_UPDATE",
-                                "target": "kiosk",
-                                "data": self.last_kiosk_telemetry,
-                            })
+            async with httpx.AsyncClient(timeout=0.9) as client:
+                while self.telemetry_active:
+                    await asyncio.sleep(max(0.05, 1.0 - (time.time() % 1.0)))
+                    if not self.telemetry_active:
+                        break
+                    if self.ui_clients:
+                        if self.telemetry_target in ("server", "master"):
+                            # Already delivered at :000ms by _server_heartbeat_loop (avoids duplicate probing)
+                            continue
+                        elif self.telemetry_target == "kiosk":
+                            if self.last_kiosk_telemetry:
+                                await self.broadcast_ui({
+                                    "type": "TELEMETRY_UPDATE",
+                                    "target": "kiosk",
+                                    "data": self.last_kiosk_telemetry,
+                                })
+                            else:
+                                await self.broadcast_ui({
+                                    "type": "TELEMETRY_UPDATE",
+                                    "target": "kiosk",
+                                    "offline": True,
+                                    "error": "NO_KIOSK_FEED",
+                                    "data": None,
+                                })
                         else:
-                            await self.broadcast_ui({
-                                "type": "TELEMETRY_UPDATE",
-                                "target": "kiosk",
-                                "offline": True,
-                                "error": "NO_KIOSK_FEED",
-                                "data": None,
-                            })
-                    else:
-                        try:
-                            async with httpx.AsyncClient(timeout=1.5) as client:
+                            try:
                                 resp = await client.get(f"{slave_url}/telemetry")
                                 if resp.status_code == 200:
                                     await self.broadcast_ui({
@@ -400,25 +400,25 @@ class StreamManager:
                                         "error": f"HTTP {resp.status_code}",
                                         "data": None,
                                     })
-                        except Exception as e:
-                            await self.broadcast_ui({
-                                "type": "TELEMETRY_UPDATE",
-                                "target": self.telemetry_target,
-                                "offline": True,
-                                "error": str(e),
-                                "data": None,
-                            })
-                await asyncio.sleep(1.5)
+                            except Exception as e:
+                                await self.broadcast_ui({
+                                    "type": "TELEMETRY_UPDATE",
+                                    "target": self.telemetry_target,
+                                    "offline": True,
+                                    "error": str(e),
+                                    "data": None,
+                                })
         except asyncio.CancelledError:
             pass
         finally:
             logger.info("[TELEMETRY STREAM] Background poller loop terminated.")
 
     async def _server_heartbeat_loop(self):
-        """Periodically broadcasts Master Server telemetry (every 1.0s) to feed the top mini-sparklines in UI."""
-        logger.info("[SERVER HEARTBEAT] Started Master Server background telemetry feed.")
+        """Broadcasts Master Server telemetry synchronized to each wall-clock second (:000ms)."""
+        logger.info("[SERVER HEARTBEAT] Started Master Server background telemetry feed (1.0s wall-clock sync).")
         try:
             while True:
+                await asyncio.sleep(max(0.05, 1.0 - (time.time() % 1.0)))
                 if self.ui_clients:
                     try:
                         server_data = self._collect_local_telemetry()
@@ -428,7 +428,6 @@ class StreamManager:
                         })
                     except Exception as ex:
                         logger.debug(f"[SERVER HEARTBEAT] Error broadcasting: {ex}")
-                await asyncio.sleep(1.0)
         except asyncio.CancelledError:
             pass
         finally:

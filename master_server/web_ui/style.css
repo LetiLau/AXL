@@ -2363,6 +2363,20 @@ body.music-active.telemetry-active .telemetry-panel {
     border: 1px solid rgba(255, 23, 68, 0.4) !important;
 }
 
+.telem-temp-badge.warn {
+    color: var(--amber-warn, #ffb300);
+    background: rgba(255, 179, 0, 0.16);
+    border-color: rgba(255, 179, 0, 0.55);
+    box-shadow: 0 0 8px rgba(255, 179, 0, 0.25);
+}
+
+.telem-temp-badge.crit {
+    color: var(--red-alert, #ff1744);
+    background: rgba(255, 23, 68, 0.18);
+    border-color: rgba(255, 23, 68, 0.65);
+    box-shadow: 0 0 10px rgba(255, 23, 68, 0.4);
+}
+
 .telem-stat-row {
     display: flex;
     justify-content: space-between;

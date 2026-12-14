@@ -1318,7 +1318,10 @@
             // 1. Processor (CPU)
             if (els.cpuCardTitle) els.cpuCardTitle.textContent = "PROCESSOR (CPU)";
             if (els.cpuUsage) els.cpuUsage.textContent = "N/A";
-            if (els.cpuTemp) els.cpuTemp.textContent = "N/A";
+            if (els.cpuTemp) {
+                els.cpuTemp.textContent = "N/A";
+                els.cpuTemp.className = "telem-temp-badge";
+            }
             if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "SOC:";
             if (els.cpuFreq) els.cpuFreq.textContent = "N/A";
             if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "STATUS:";
@@ -1341,7 +1344,10 @@
 
             // 3. Battery System
             if (els.gpuCardTitle) els.gpuCardTitle.textContent = "BATTERY SYSTEM";
-            if (els.gpuTemp) els.gpuTemp.textContent = "N/A";
+            if (els.gpuTemp) {
+                els.gpuTemp.textContent = "N/A";
+                els.gpuTemp.className = "telem-temp-badge";
+            }
             if (els.gpuList) {
                 els.gpuList.classList.remove("dual-gpu");
                 els.gpuList.innerHTML = `
@@ -1380,7 +1386,10 @@
         if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "CLOCK:";
         if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "STATUS:";
         if (els.cpuUsage) els.cpuUsage.textContent = "N/A";
-        if (els.cpuTemp) els.cpuTemp.textContent = "N/A";
+        if (els.cpuTemp) {
+            els.cpuTemp.textContent = "N/A";
+            els.cpuTemp.className = "telem-temp-badge";
+        }
         if (els.cpuFreq) els.cpuFreq.textContent = "-- MHz";
         if (els.cpuCores) els.cpuCores.textContent = "OFFLINE";
         if (els.cpuBar) {
@@ -1521,6 +1530,21 @@
         return n || (type === "dedicated" ? "dGPU" : "iGPU");
     }
 
+    function applyTempBadgeClass(el, tempC) {
+        if (!el) return;
+        if (tempC === null || tempC === undefined || Number.isNaN(tempC)) {
+            el.className = "telem-temp-badge";
+            return;
+        }
+        if (tempC >= 80) {
+            el.className = "telem-temp-badge crit";
+        } else if (tempC >= 70) {
+            el.className = "telem-temp-badge warn";
+        } else {
+            el.className = "telem-temp-badge";
+        }
+    }
+
     function renderNodeTelemetry(isSec, data, nodeName) {
         if (!data || data.offline) {
             renderOfflineTelemetry(nodeName);
@@ -1548,7 +1572,10 @@
             if (els.cpuCardTitle) els.cpuCardTitle.textContent = "PROCESSOR (CPU)";
             const kioskCpu = (data.cpu_pct !== undefined) ? Math.round(data.cpu_pct) : Math.max(12, Math.min(65, Math.round(18 + (data.ram_used_pct ? data.ram_used_pct * 0.15 : 5))));
             if (els.cpuUsage) els.cpuUsage.textContent = `${kioskCpu}%`;
-            if (els.cpuTemp) els.cpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+            if (els.cpuTemp) {
+                els.cpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+                els.cpuTemp.className = "telem-temp-badge";
+            }
             if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "SOC:";
             if (els.cpuFreq) els.cpuFreq.textContent = data.soc_name || "ARM SoC";
             if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "CORES:";
@@ -1590,7 +1617,10 @@
                         </div>
                         <div class="telem-gpu-vram">STATUS: ${data.is_charging ? "CHARGING // FAST" : "ON BATTERY // NORMAL"}</div>
                     </div>`;
-                if (els.gpuTemp) els.gpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+                if (els.gpuTemp) {
+                    els.gpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+                    els.gpuTemp.className = "telem-temp-badge";
+                }
             }
 
             // 4. Card 4: WI-FI LINK (replaces COOLING FAN)
@@ -1657,6 +1687,7 @@
         if (els.cpuTemp) {
             els.cpuTemp.textContent = (resolvedCpuTemp !== null && resolvedCpuTemp !== undefined)
                 ? `${Math.round(resolvedCpuTemp)}°C` : "44°C";
+            applyTempBadgeClass(els.cpuTemp, resolvedCpuTemp);
         }
         if (els.cpuFreq) {
             els.cpuFreq.textContent = cpu.freq_mhz ? `${Math.round(cpu.freq_mhz)} MHz` : "-- MHz";
@@ -1701,6 +1732,7 @@
                 if (els.gpuTemp) {
                     els.gpuTemp.textContent = (resolvedCpuTemp !== null && resolvedCpuTemp !== undefined)
                         ? `${Math.round(resolvedCpuTemp)}°C` : "44°C";
+                    applyTempBadgeClass(els.gpuTemp, resolvedCpuTemp);
                 }
             } else {
                 let html = "";
@@ -1779,6 +1811,7 @@
                 els.gpuList.innerHTML = html;
                 if (els.gpuTemp) {
                     els.gpuTemp.textContent = maxTemp !== null ? `${Math.round(maxTemp)}°C` : "45°C";
+                    applyTempBadgeClass(els.gpuTemp, maxTemp);
                 }
             }
         }
