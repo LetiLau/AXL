@@ -2177,10 +2177,11 @@ class SpotifyController:
 
     def save_track_to_liked(self, track_uri_or_id: str) -> Dict[str, Any]:
         """Saves a Spotify track to the user's Liked Songs ('Brani che ti piacciono')."""
-        raw = str(track_uri_or_id or "").strip()
+        raw = urllib.parse.unquote(str(track_uri_or_id or "").strip())
         if not raw:
             return {"ok": False, "message": "Nessun brano attivo da salvare."}
-        track_id = raw.split(":")[-1] if ":" in raw else raw
+        raw_clean = raw.split("?")[0].strip()
+        track_id = raw_clean.split(":")[-1] if ":" in raw_clean else raw_clean
         if not re.fullmatch(r"[A-Za-z0-9]{10,40}", track_id):
             return {"ok": False, "message": f"ID brano Spotify non valido: {raw}"}
         track_uri = f"spotify:track:{track_id}"
