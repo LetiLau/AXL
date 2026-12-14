@@ -3273,9 +3273,6 @@
             : {};
         const shuffleAllowed = !disallows.toggling_shuffle;
         const repeatAllowed = !(disallows.toggling_repeat_context && disallows.toggling_repeat_track);
-        const prevAllowed = !disallows.skipping_prev || !disallows.seeking;
-        const nextAllowed = !disallows.skipping_next;
-        const seekAllowed = !disallows.seeking;
 
         if (musicBtnShuffle) {
             musicBtnShuffle.disabled = !shuffleAllowed;
@@ -3299,15 +3296,15 @@
             musicLoopBadge.hidden = !repeatAllowed || rep !== "track";
         }
         if (musicBtnPrev) {
-            musicBtnPrev.disabled = !prevAllowed;
-            musicBtnPrev.classList.toggle("ctrl-disabled", !prevAllowed);
+            musicBtnPrev.disabled = false;
+            musicBtnPrev.classList.remove("ctrl-disabled");
         }
         if (musicBtnNext) {
-            musicBtnNext.disabled = !nextAllowed;
-            musicBtnNext.classList.toggle("ctrl-disabled", !nextAllowed);
+            musicBtnNext.disabled = false;
+            musicBtnNext.classList.remove("ctrl-disabled");
         }
         if (musicSeekSlider) {
-            musicSeekSlider.disabled = !seekAllowed;
+            musicSeekSlider.disabled = false;
         }
 
         const volSupported = TEMP_FORCE_SHOW_MUSIC_PREVIEW || (currentMusicData.supports_volume !== false);

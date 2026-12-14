@@ -482,6 +482,7 @@ class StreamManager:
                 or pb.get("shuffle_state") != prev.get("shuffle_state")
                 or pb.get("volume_percent") != prev.get("volume_percent")
                 or pb.get("supports_volume") != prev.get("supports_volume")
+                or pb.get("disallows") != prev.get("disallows")
             )
             # Detect external timeline jump/seek on another device or tighter periodic drift sync
             if not changed and pb.get("playing"):

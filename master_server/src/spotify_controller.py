@@ -2134,6 +2134,7 @@ class SpotifyController:
                 "duration_ms": 0,
                 "repeat_state": "off",
                 "shuffle_state": False,
+                "disallows": {},
                 "message": "No active Spotify playback at the moment.",
             }
         if resp.status_code != 200:
@@ -2146,6 +2147,8 @@ class SpotifyController:
         album_art = images[0].get("url", "") if images else ""
         album_art_small = images[-1].get("url", "") if images else ""
         device = data.get("device") or {}
+        actions_obj = data.get("actions") or {}
+        disallows = actions_obj.get("disallows") or {}
         artists = ", ".join(a.get("name", "") for a in item.get("artists", []))
         return {
             "playing": bool(data.get("is_playing")),
@@ -2162,6 +2165,7 @@ class SpotifyController:
             "volume_percent": device.get("volume_percent"),
             "repeat_state": data.get("repeat_state", "off"),
             "shuffle_state": bool(data.get("shuffle_state", False)),
+            "disallows": disallows,
             "progress_ms": data.get("progress_ms", 0),
             "duration_ms": item.get("duration_ms", 0),
             "timestamp": int(time.time() * 1000),
