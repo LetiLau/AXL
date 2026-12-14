@@ -1,7 +1,10 @@
 package com.axl.kiosk
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -20,6 +23,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -50,13 +54,24 @@ class MainActivity : AppCompatActivity() {
     private var hasPageError = false
     private var isPageLoaded = false
     private var loadGeneration = 0
+    private var hasAskedNotificationThisLaunch = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var connectionWatchdog: Runnable? = null
+
+    private val closeAppReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioStreamService.ACTION_CLOSE_APP) {
+                Log.i(TAG, "Received CLOSE_APP broadcast from notification, closing MainActivity.")
+                finishAndRemoveTask()
+            }
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val recordAudioGranted = permissions[Manifest.permission.RECORD_AUDIO] ?: false
+        val recordAudioGranted = permissions[Manifest.permission.RECORD_AUDIO]
+            ?: (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         if (recordAudioGranted) {
             Log.i(TAG, "RECORD_AUDIO permission granted by user.")
             startAudioService()
@@ -79,6 +94,13 @@ class MainActivity : AppCompatActivity() {
         setupImmersiveFullscreen()
 
         setContentView(R.layout.activity_main)
+
+        ContextCompat.registerReceiver(
+            this,
+            closeAppReceiver,
+            IntentFilter(AudioStreamService.ACTION_CLOSE_APP),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         webView = findViewById(R.id.webView)
         layoutOffline = findViewById(R.id.layoutOffline)
@@ -483,14 +505,14 @@ class MainActivity : AppCompatActivity() {
             permissionsToRequest.add(Manifest.permission.RECORD_AUDIO)
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+        val needsNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+
+        if (needsNotifications) {
+            permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         // Android 17+ Local Network Access Permission
@@ -502,10 +524,132 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
 
         if (permissionsToRequest.isNotEmpty()) {
-            permissionLauncher.launch(permissionsToRequest.toTypedArray())
+            if (needsNotifications && !hasAskedNotificationThisLaunch && !isFinishing) {
+                hasAskedNotificationThisLaunch = true
+                showNotificationDisclaimerDialog(permissionsToRequest)
+            } else {
+                permissionLauncher.launch(permissionsToRequest.toTypedArray())
+            }
         } else {
             startAudioService()
         }
+    }
+
+    private fun showNotificationDisclaimerDialog(permissionsToRequest: List<String>) {
+        var isItalian = true
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(56, 40, 56, 16)
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 24
+            }
+        }
+
+        val tvTitle = TextView(this).apply {
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+
+        val flagBg = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 24f
+            setColor(Color.argb(24, 128, 128, 128))
+            setStroke(2, Color.argb(80, 128, 128, 128))
+        }
+
+        val langToggle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = flagBg
+            setPadding(18, 10, 18, 10)
+            isClickable = true
+            isFocusable = true
+        }
+
+        val ivFlag = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(48, 32).apply {
+                marginEnd = 12
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+
+        val tvLang = TextView(this).apply {
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        langToggle.addView(ivFlag)
+        langToggle.addView(tvLang)
+
+        headerRow.addView(tvTitle)
+        headerRow.addView(langToggle)
+
+        val tvMessage = TextView(this).apply {
+            textSize = 15f
+            setLineSpacing(4f, 1.15f)
+        }
+
+        container.addView(headerRow)
+        container.addView(tvMessage)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
+            .setPositiveButton("Continua") { _, _ ->
+                permissionLauncher.launch(permissionsToRequest.toTypedArray())
+            }
+            .setNegativeButton("Non ora") { _, _ ->
+                val withoutNotif = permissionsToRequest.filter {
+                    it != Manifest.permission.POST_NOTIFICATIONS
+                }
+                if (withoutNotif.isNotEmpty()) {
+                    permissionLauncher.launch(withoutNotif.toTypedArray())
+                } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    startAudioService()
+                }
+            }
+            .setCancelable(false)
+            .create()
+
+        fun applyLanguage() {
+            if (isItalian) {
+                tvTitle.text = "Permesso Notifiche A-X-L"
+                tvMessage.text = "A-X-L utilizza una notifica di sistema solo per mantenere attivo il servizio vocale in background e offrirti i pulsanti rapidi (Apri / Chiudi).\n\nNessuna pubblicità, spam o notifiche promozionali."
+                ivFlag.setImageResource(R.drawable.ic_flag_it)
+                tvLang.text = "ITA"
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text = "Continua"
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text = "Non ora"
+            } else {
+                tvTitle.text = "A-X-L Notification Permission"
+                tvMessage.text = "A-X-L uses a system notification solely to keep the background voice service running and give you quick controls (Open / Close).\n\nNo ads, spam, or promotional notifications."
+                ivFlag.setImageResource(R.drawable.ic_flag_gb)
+                tvLang.text = "ENG"
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text = "Continue"
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text = "Not now"
+            }
+        }
+
+        langToggle.setOnClickListener {
+            isItalian = !isItalian
+            applyLanguage()
+        }
+
+        dialog.setOnShowListener {
+            applyLanguage()
+        }
+        dialog.show()
     }
 
     private fun startAudioService() {
@@ -530,6 +674,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try {
+            unregisterReceiver(closeAppReceiver)
+        } catch (_: Exception) {}
         connectionWatchdog?.let { mainHandler.removeCallbacks(it) }
         webView.destroy()
     }

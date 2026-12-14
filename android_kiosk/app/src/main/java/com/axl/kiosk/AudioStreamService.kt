@@ -3,6 +3,7 @@ package com.axl.kiosk
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -53,6 +54,7 @@ class AudioStreamService : Service() {
         const val ACTION_START = "com.axl.kiosk.START_STREAM"
         const val ACTION_STOP = "com.axl.kiosk.STOP_STREAM"
         const val ACTION_RECONNECT = "com.axl.kiosk.RECONNECT"
+        const val ACTION_CLOSE_APP = "com.axl.kiosk.CLOSE_APP"
     }
 
     private var streamJob: Job? = null
@@ -102,6 +104,13 @@ class AudioStreamService : Service() {
         when (action) {
             ACTION_STOP -> {
                 stopStreaming()
+                sendBroadcast(Intent(ACTION_CLOSE_APP).setPackage(packageName))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -157,12 +166,36 @@ class AudioStreamService : Service() {
     }
 
     private fun buildForegroundNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val closeIntent = Intent(this, AudioStreamService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val closePendingIntent = PendingIntent.getService(
+            this,
+            1,
+            closeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setContentTitle("A-X-L Kiosk Online")
-            .setContentText("Microfono e Speaker sincronizzati con il Master")
+            .setContentText("Tocca per aprire • Espandi per chiudere")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
+            .setContentIntent(openPendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Chiudi", closePendingIntent)
             .build()
     }
 
@@ -358,6 +391,8 @@ class AudioStreamService : Service() {
                         } catch (e: Exception) {
                             Log.e(TAG, "Failed flushing AudioTrack: ${e.message}")
                         }
+                    } else {
+                        handleIncomingControlMessage(text)
                     }
                 }
 
@@ -397,15 +432,7 @@ class AudioStreamService : Service() {
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    try {
-                        val json = JSONObject(text)
-                        val type = json.optString("type", "")
-                        if (type == "INTENT" || json.has("action")) {
-                            IntentExecutor.execute(this@AudioStreamService, json)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error parsing incoming control message: ${e.message}")
-                    }
+                    handleIncomingControlMessage(text)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -468,6 +495,18 @@ class AudioStreamService : Service() {
             }
         }
         Log.i(TAG, "Mic recording loop exited.")
+    }
+
+    private fun handleIncomingControlMessage(text: String) {
+        try {
+            val json = JSONObject(text)
+            val type = json.optString("type", "")
+            if (type == "INTENT" || json.has("action")) {
+                IntentExecutor.execute(this@AudioStreamService, json)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing incoming control message: ${e.message}")
+        }
     }
 
     private fun sendKioskTelemetry() {
