@@ -3268,16 +3268,46 @@
             );
         }
 
+        const disallows = (currentMusicData.disallows && typeof currentMusicData.disallows === "object")
+            ? currentMusicData.disallows
+            : {};
+        const shuffleAllowed = !disallows.toggling_shuffle;
+        const repeatAllowed = !(disallows.toggling_repeat_context && disallows.toggling_repeat_track);
+        const prevAllowed = !disallows.skipping_prev || !disallows.seeking;
+        const nextAllowed = !disallows.skipping_next;
+        const seekAllowed = !disallows.seeking;
+
         if (musicBtnShuffle) {
-            musicBtnShuffle.classList.toggle("active", Boolean(currentMusicData.shuffle_state));
+            musicBtnShuffle.disabled = !shuffleAllowed;
+            musicBtnShuffle.classList.toggle("ctrl-disabled", !shuffleAllowed);
+            musicBtnShuffle.classList.toggle("active", shuffleAllowed && Boolean(currentMusicData.shuffle_state));
+            musicBtnShuffle.title = shuffleAllowed
+                ? "Riproduzione casuale (Shuffle)"
+                : "Riproduzione casuale non disponibile in questa modalità (es. DJ)";
         }
 
         const rep = (currentMusicData.repeat_state || "off").toLowerCase();
         if (musicBtnLoop) {
-            musicBtnLoop.classList.toggle("active", rep === "context" || rep === "track");
+            musicBtnLoop.disabled = !repeatAllowed;
+            musicBtnLoop.classList.toggle("ctrl-disabled", !repeatAllowed);
+            musicBtnLoop.classList.toggle("active", repeatAllowed && (rep === "context" || rep === "track"));
+            musicBtnLoop.title = repeatAllowed
+                ? "Modalità Loop (Off / Playlist / Brano)"
+                : "Loop non disponibile in questa modalità (es. DJ)";
         }
         if (musicLoopBadge) {
-            musicLoopBadge.hidden = rep !== "track";
+            musicLoopBadge.hidden = !repeatAllowed || rep !== "track";
+        }
+        if (musicBtnPrev) {
+            musicBtnPrev.disabled = !prevAllowed;
+            musicBtnPrev.classList.toggle("ctrl-disabled", !prevAllowed);
+        }
+        if (musicBtnNext) {
+            musicBtnNext.disabled = !nextAllowed;
+            musicBtnNext.classList.toggle("ctrl-disabled", !nextAllowed);
+        }
+        if (musicSeekSlider) {
+            musicSeekSlider.disabled = !seekAllowed;
         }
 
         const volSupported = TEMP_FORCE_SHOW_MUSIC_PREVIEW || (currentMusicData.supports_volume !== false);
@@ -3471,7 +3501,10 @@
         }
         if (musicBtnPrev) {
             musicBtnPrev.addEventListener("click", () => {
-                // Mirror Spotify app behavior: if > 3.5s into track, restart from 0:00; otherwise go to previous track
+                // Mirror Spotify app behavior: if > 3.5s into track OR previous track is disallowed (e.g. track 1 of playlist), restart from 0:00; otherwise go to previous track
+                const disallows = (currentMusicData.disallows && typeof currentMusicData.disallows === "object")
+                    ? currentMusicData.disallows
+                    : {};
                 const now = performance.now();
                 const delta = currentMusicData.playing ? Math.max(0, now - musicLocalSyncAt) : 0;
                 const estProgress = (Number(currentMusicData.progress_ms) || 0) + delta;
@@ -3479,7 +3512,7 @@
                 currentMusicData.progress_ms = 0;
                 musicLocalSyncAt = now;
                 renderMusicProgress(0, currentMusicData.duration_ms);
-                if (estProgress > 3500) {
+                if (disallows.skipping_prev || estProgress > 3500) {
                     sendMusicCommand({ action: "restart" });
                 } else {
                     sendMusicCommand({ action: "previous" });
@@ -3595,6 +3628,15 @@
             renderMusicProgress(getEstimatedMusicProgressMs(), dur);
         }, 250);
     }
+
+    // Clear sticky focus/hover halo after touch taps on Kiosk & mobile WebViews
+    document.addEventListener("pointerup", (e) => {
+        if (e.pointerType !== "touch" && !body.classList.contains("client-kiosk")) return;
+        const btn = e.target && e.target.closest ? e.target.closest("button") : null;
+        if (btn) {
+            setTimeout(() => btn.blur(), 0);
+        }
+    }, { passive: true });
 
     // Start everything
     applySubtitlesVisibility(subtitlesHidden);

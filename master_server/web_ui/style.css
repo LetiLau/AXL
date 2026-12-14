@@ -1846,6 +1846,22 @@ body.music-active.telemetry-active .telemetry-panel {
     color: var(--music-c1);
 }
 
+.music-ctrl-btn:disabled,
+.music-ctrl-btn.ctrl-disabled {
+    opacity: 0.30;
+    filter: grayscale(0.9);
+    cursor: not-allowed;
+    pointer-events: none;
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.music-range-slider:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .music-loop-one {
     position: absolute;
     top: 2px;
@@ -4313,4 +4329,97 @@ body.subtitles-hidden.telemetry-active .telemetry-panel {
     html body.subtitles-hidden .hud-action-bar .badge-ask-btn {
         flex: 1 !important;
     }
+}
+
+/* Prevent sticky :hover / tap highlight halos on Kiosk & touchscreens while keeping :active press animation */
+button,
+.badge,
+.music-ctrl-btn,
+.music-play-squircle,
+.music-header-icon-btn,
+.music-icon-mini,
+.telem-icon-btn {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+button:focus:not(:focus-visible) {
+    outline: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+    .music-ctrl-btn:hover:not(.active):not(:disabled):not(.ctrl-disabled) {
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.1);
+        color: rgba(235, 248, 255, 0.9);
+    }
+    .music-ctrl-btn.active:hover:not(:disabled):not(.ctrl-disabled) {
+        background: rgba(var(--music-c1-rgb), 0.22);
+        border-color: rgba(var(--music-c1-rgb), 0.68);
+        color: var(--music-c1);
+    }
+    .music-play-squircle:hover {
+        filter: none;
+        box-shadow: 0 8px 22px rgba(var(--music-c1-rgb), 0.38);
+    }
+    .music-header-icon-btn:hover {
+        opacity: 0.38;
+        transform: none;
+        filter: none;
+    }
+    .badge-mute-btn:hover:not(.muted):not(.server-offline) {
+        background: linear-gradient(135deg, rgba(0, 240, 255, 0.1) 0%, rgba(0, 136, 255, 0.04) 100%);
+        border-color: rgba(0, 240, 255, 0.42);
+        box-shadow: none;
+        transform: none;
+    }
+    .badge-telem-btn:hover,
+    .badge-friendly:hover,
+    .badge-icon-btn:hover,
+    .badge-ask-btn:hover:not(:disabled),
+    .telem-icon-btn:hover,
+    .music-icon-mini:hover {
+        box-shadow: none;
+        transform: none;
+    }
+}
+
+body.client-kiosk .music-ctrl-btn:hover:not(.active):not(:disabled):not(.ctrl-disabled) {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: rgba(235, 248, 255, 0.9);
+}
+
+body.client-kiosk .music-ctrl-btn.active:hover:not(:disabled):not(.ctrl-disabled) {
+    background: rgba(var(--music-c1-rgb), 0.22);
+    border-color: rgba(var(--music-c1-rgb), 0.68);
+    color: var(--music-c1);
+}
+
+body.client-kiosk .music-play-squircle:hover {
+    filter: none;
+    box-shadow: 0 8px 22px rgba(var(--music-c1-rgb), 0.38);
+}
+
+body.client-kiosk .music-header-icon-btn:hover {
+    opacity: 0.38;
+    transform: none;
+    filter: none;
+}
+
+body.client-kiosk .badge-mute-btn:hover:not(.muted):not(.server-offline) {
+    background: linear-gradient(135deg, rgba(0, 240, 255, 0.1) 0%, rgba(0, 136, 255, 0.04) 100%);
+    border-color: rgba(0, 240, 255, 0.42);
+    box-shadow: none;
+    transform: none;
+}
+
+body.client-kiosk .badge-telem-btn:hover,
+body.client-kiosk .badge-friendly:hover,
+body.client-kiosk .badge-icon-btn:hover,
+body.client-kiosk .badge-ask-btn:hover:not(:disabled),
+body.client-kiosk .telem-icon-btn:hover,
+body.client-kiosk .music-icon-mini:hover {
+    box-shadow: none;
+    transform: none;
 }
