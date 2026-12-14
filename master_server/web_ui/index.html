@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=14.5">
+    <link rel="stylesheet" href="style.css?v=14.6">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -215,7 +215,7 @@
             </div>
 
             <!-- Master Server Mini Sparklines (Anchored top-right under header line, zero layout-shift) -->
-            <div id="server-mini-telem" class="server-mini-telem" title="Master Server: Live Status (CPU, GPU, MEM)">
+            <div id="server-mini-telem" class="server-mini-telem" role="button" tabindex="0" aria-label="Master Server Telemetry" title="Master Server: Stato Live (Clicca per aprire la telemetria completa)">
                 <div class="mini-telem-group" id="mini-cpu-group" title="CPU Load &amp; Temperature">
                     <span id="mini-cpu-label" class="mini-telem-label">CPU</span>
                     <span id="mini-cpu-temp" class="mini-telem-temp">--°C</span>
@@ -517,6 +517,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=14.4"></script>
+    <script src="app.js?v=14.5"></script>
 </body>
 </html>

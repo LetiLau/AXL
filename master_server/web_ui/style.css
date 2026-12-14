@@ -795,7 +795,17 @@ html.client-kiosk body #fullscreen-btn {
     flex-shrink: 0;
     user-select: none;
     pointer-events: auto;
-    transition: opacity 0.25s ease;
+    cursor: pointer;
+    transition: opacity 0.25s ease, transform 0.15s ease;
+}
+
+.server-mini-telem:hover .mini-telem-group {
+    border-color: rgba(0, 240, 255, 0.42);
+    box-shadow: 0 0 8px rgba(0, 240, 255, 0.22);
+}
+
+.server-mini-telem:active {
+    transform: scale(0.98);
 }
 
 .mini-telem-group {

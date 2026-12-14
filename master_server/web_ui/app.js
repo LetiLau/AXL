@@ -165,6 +165,7 @@
             telemCloseTitle: "Chiudi Telemetria",
             telemKioskTitleActive: "Visualizza telemetria hardware del dispositivo Android Kiosk",
             telemKioskTitleDisabled: "Disponibile solo all'interno dell'app Android Kiosk (disattivato da browser PC)",
+            miniTelemTitle: "Master Server: Stato Live (Clicca per aprire la telemetria completa)",
             wsOnlineTitle: "Stato: Connesso al Master Server via WebSocket",
             wsConnectingTitle: "Stato: Connessione in corso al Master Server...",
             wsOfflineTitle: "Stato: Offline. Clicca per riconnettere subito",
@@ -256,6 +257,7 @@
             telemCloseTitle: "Close Telemetry",
             telemKioskTitleActive: "View Android Kiosk device hardware telemetry",
             telemKioskTitleDisabled: "Available only inside the Android Kiosk app (disabled on PC browser)",
+            miniTelemTitle: "Master Server: Live Status (Click to open full telemetry)",
             wsOnlineTitle: "Status: Connected to Master Server via WebSocket",
             wsConnectingTitle: "Status: Connecting to Master Server...",
             wsOfflineTitle: "Status: Offline. Click to reconnect immediately",
@@ -793,6 +795,7 @@
         if (telemOptKioskLabel) telemOptKioskLabel.textContent = t("telemKiosk");
         if (telemOptCloseLabel) telemOptCloseLabel.textContent = t("telemClose");
         if (telemCloseBtn) telemCloseBtn.title = t("telemCloseTitle");
+        if (serverMiniTelem) serverMiniTelem.title = t("miniTelemTitle");
 
         // 2. Settings dropdown & Fullscreen
         if (settingsBtn) settingsBtn.title = t("settingsBtnTitle");
@@ -2073,6 +2076,23 @@
             e.preventDefault();
             e.stopPropagation();
             setTelemetryMode(false, telemetryTarget, true);
+        });
+    }
+
+    if (serverMiniTelem) {
+        const openMasterTelemetryFromMini = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeTelemPopup();
+            closeSettingsPopup();
+            closeModePopup();
+            setTelemetryMode(true, "server", true);
+        };
+        serverMiniTelem.addEventListener("click", openMasterTelemetryFromMini);
+        serverMiniTelem.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                openMasterTelemetryFromMini(e);
+            }
         });
     }
 
