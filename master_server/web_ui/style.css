@@ -1574,8 +1574,9 @@ body.music-active.telemetry-active .telemetry-panel {
     color: var(--music-c1);
     opacity: 0;
     pointer-events: none;
-    transform: translate(-50%, -50%) scale(0.35);
+    transform: translate3d(-50%, -50%, 0) scale(0.35);
     filter: drop-shadow(0 0 14px rgba(var(--music-c1-rgb), 0.85)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+    will-change: transform, opacity;
     z-index: 12;
 }
 
@@ -1583,40 +1584,52 @@ body.music-active.telemetry-active .telemetry-panel {
     width: 100%;
     height: 100%;
     display: block;
+    will-change: transform;
 }
 
 .music-like-heart.animate {
-    animation: music-ig-heart 1.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: music-ig-heart-float 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-@keyframes music-ig-heart {
+.music-like-heart.animate svg {
+    animation: music-ig-heart-sway 1.25s ease-in-out forwards;
+}
+
+@keyframes music-ig-heart-float {
     0% {
         opacity: 0;
-        transform: translate(-50%, -45%) scale(0.32) rotate(-8deg);
+        transform: translate3d(-50%, -46%, 0) scale(0.35);
     }
-    18% {
+    20% {
         opacity: 1;
-        transform: translate(-50%, -50%) scale(1.22) rotate(6deg);
+        transform: translate3d(-50%, -50%, 0) scale(1.18);
     }
-    34% {
+    35% {
         opacity: 1;
-        transform: translate(-50%, -54%) scale(0.96) rotate(-5deg);
+        transform: translate3d(-50%, -54%, 0) scale(0.98);
     }
-    50% {
-        opacity: 1;
-        transform: translate(-44%, -60%) scale(1.04) rotate(7deg);
-    }
-    68% {
-        opacity: 0.92;
-        transform: translate(-56%, -72%) scale(1.08) rotate(-8deg);
-    }
-    84% {
-        opacity: 0.48;
-        transform: translate(-46%, -86%) scale(1.16) rotate(6deg);
+    62% {
+        opacity: 0.95;
+        transform: translate3d(-50%, -72%, 0) scale(1.06);
     }
     100% {
         opacity: 0;
-        transform: translate(-52%, -102%) scale(1.26) rotate(-4deg);
+        transform: translate3d(-50%, -108%, 0) scale(1.22);
+    }
+}
+
+@keyframes music-ig-heart-sway {
+    0% {
+        transform: translate3d(0, 0, 0) rotate(-4deg);
+    }
+    30% {
+        transform: translate3d(5px, 0, 0) rotate(6deg);
+    }
+    65% {
+        transform: translate3d(-6px, 0, 0) rotate(-6deg);
+    }
+    100% {
+        transform: translate3d(3px, 0, 0) rotate(3deg);
     }
 }
 
