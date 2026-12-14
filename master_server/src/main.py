@@ -149,6 +149,14 @@ def get_default_ui_language() -> str:
     return get_default_language()
 
 
+def get_default_time_format() -> str:
+    """Returns the startup clock format ('24h' or '12h') from AXL_TIME_FORMAT."""
+    raw = os.getenv("AXL_TIME_FORMAT", "24h").strip().lower()
+    if raw in ("12h", "12", "ampm", "am/pm"):
+        return "12h"
+    return "24h"
+
+
 class StreamManager:
     """Manages audio streaming sessions, pipeline dispatching, and background task routing."""
 
@@ -178,6 +186,7 @@ class StreamManager:
         self.telemetry_active: bool = False
         self.telemetry_target: str = "slave"
         self.ui_language: str = get_default_ui_language()
+        self.time_format: str = get_default_time_format()
         self.last_kiosk_telemetry: Optional[dict] = None
         self._telemetry_task: Optional[asyncio.Task] = None
         self._server_heartbeat_task: Optional[asyncio.Task] = None
@@ -588,6 +597,7 @@ class StreamManager:
             "node_tag": node_tag,
             "is_kiosk": is_kiosk,
             "ui_language": self.ui_language,
+            "time_format": self.time_format,
         })
 
         # Send initial live Master Server telemetry frame for the top mini sparklines
@@ -977,6 +987,7 @@ class StreamManager:
             identity=identity,
             security_mode=sec_mode,
             similarity_score=sim_score,
+            time_format=self.time_format,
         )
 
         # Broadcast caller identity & authorization status to HUD dashboard
@@ -999,6 +1010,7 @@ class StreamManager:
                 security_mode=sec_mode,
                 similarity_score=sim_score,
                 lang=lang,
+                time_format=self.time_format,
             )
 
             if fast_path_result is not None:
@@ -1019,6 +1031,7 @@ class StreamManager:
                     identity=identity,
                     security_mode=sec_mode,
                     lang=lang,
+                    time_format=self.time_format,
                 )
             )
 
@@ -1650,6 +1663,16 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                             await stream_manager.broadcast_ui({
                                 "type": "UI_LANGUAGE",
                                 "lang": new_lang,
+                            })
+                elif mtype == "SET_TIME_FORMAT":
+                    raw_fmt = str(msg.get("format", "")).lower().strip()
+                    if raw_fmt in ("12h", "24h"):
+                        stream_manager.time_format = raw_fmt
+                        logger.info(f"[TIME FORMAT] Active clock format set to '{raw_fmt.upper()}'.")
+                        if msg.get("broadcast", True):
+                            await stream_manager.broadcast_ui({
+                                "type": "TIME_FORMAT",
+                                "format": raw_fmt,
                             })
                 elif mtype == "TOGGLE_MUTE":
                     new_mute = bool(msg.get("muted", not stream_manager.is_muted))

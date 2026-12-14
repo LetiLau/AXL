@@ -596,6 +596,7 @@ class GeminiBrain:
         identity: str = "owner",
         security_mode: str = "friendly",
         lang: Optional[str] = None,
+        time_format: str = "24h",
     ) -> Dict[str, Any]:
         """
         Processes a pre-transcribed text query via Gemini API using text-only ingestion.
@@ -606,7 +607,9 @@ class GeminiBrain:
             lang = detect_language(user_text)
 
         local_now = datetime.datetime.now().astimezone()
-        time_str = local_now.strftime("%H:%M:%S")
+        is_12h = str(time_format or "24h").strip().lower() in ("12h", "12", "ampm", "am/pm")
+        time_str = local_now.strftime("%I:%M:%S %p").lstrip("0") if is_12h else local_now.strftime("%H:%M:%S")
+        clock_pref = "12-hour AM/PM (always express times in AM/PM, e.g. 9:17 AM / 3:30 PM)" if is_12h else "24-hour (e.g. 09:17 / 15:30)"
         date_str = local_now.strftime("%A, %d %B %Y")
         tz_str = local_now.strftime("%Z (UTC%z)")
 
@@ -636,7 +639,7 @@ class GeminiBrain:
         )
 
         meta_prompt = (
-            f"[Host Device Hardware Telemetry | Exact Clock: {time_str} ({tz_str}) | Date: {date_str} | "
+            f"[Host Device Hardware Telemetry | Exact Clock: {time_str} ({tz_str}) | Clock Format: {clock_pref} | Date: {date_str} | "
             f"Security Mode: {security_mode.upper()} | Speaker: {auth_status} | Biometric Score: {similarity_score:.3f}]\n"
             f'User Query: "{user_text}"\n'
             f"{lang_mandate}\n"

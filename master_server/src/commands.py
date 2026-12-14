@@ -56,7 +56,21 @@ _AUTH_CONTEXT: Dict[str, Any] = {
     "identity": "owner",
     "security_mode": "friendly",
     "similarity_score": 1.0,
+    "time_format": "24h",
 }
+
+
+def format_clock_time(
+    dt: datetime.datetime,
+    time_format: str = "24h",
+    include_seconds: bool = False,
+) -> str:
+    """Formats a datetime in either 24h ('14:30') or 12h AM/PM ('2:30 PM')."""
+    fmt = str(time_format or "24h").strip().lower()
+    if fmt in ("12h", "12", "ampm", "am/pm"):
+        raw = dt.strftime("%I:%M:%S %p" if include_seconds else "%I:%M %p")
+        return raw.lstrip("0")
+    return dt.strftime("%H:%M:%S" if include_seconds else "%H:%M")
 
 
 def set_command_auth_context(
@@ -64,6 +78,7 @@ def set_command_auth_context(
     identity: str,
     security_mode: str,
     similarity_score: float = 1.0,
+    time_format: str = "24h",
 ):
     """Updates the active utterance biometric context before LLM tool execution."""
     global _AUTH_CONTEXT
@@ -72,6 +87,7 @@ def set_command_auth_context(
         "identity": str(identity),
         "security_mode": str(security_mode).lower(),
         "similarity_score": float(similarity_score),
+        "time_format": "12h" if str(time_format or "").lower().strip() in ("12h", "12", "ampm", "am/pm") else "24h",
     }
 
 
@@ -185,7 +201,8 @@ def get_current_time() -> str:
     Use this whenever the user asks for the time, date, or day.
     """
     now = datetime.datetime.now().astimezone()
-    time_str = now.strftime("%H:%M:%S")
+    fmt = _AUTH_CONTEXT.get("time_format", "24h")
+    time_str = format_clock_time(now, fmt, include_seconds=True)
     date_str = now.strftime("%A, %B %d, %Y")
     tz_str = now.strftime("%Z (UTC%z)")
     logger.info(f"[COMMAND: get_current_time] Exact device time: {time_str} ({tz_str})")
@@ -2229,6 +2246,7 @@ def handle_local_fast_path(
     security_mode: str = "friendly",
     similarity_score: float = 1.0,
     lang: Optional[str] = None,
+    time_format: str = "24h",
 ) -> Optional[Dict[str, Any]]:
     """
     Tier-1 Local Fast Path / Intent Router (Bilingual Italian / English).
@@ -2252,7 +2270,7 @@ def handle_local_fast_path(
     c_type = detect_clock_date_intent(text)
     if c_type == "both":
         now = datetime.datetime.now()
-        time_str = now.strftime('%H:%M')
+        time_str = format_clock_time(now, time_format, include_seconds=False)
         base_d = now.date()
         date_info = parse_relative_date(text, base_date=base_d)
         tgt_date = date_info["target_date"]
@@ -2286,7 +2304,7 @@ def handle_local_fast_path(
         }
     elif c_type == "time":
         now = datetime.datetime.now()
-        time_str = now.strftime('%H:%M')
+        time_str = format_clock_time(now, time_format, include_seconds=False)
         sound = get_random_dog_sound()
         reply = f"{sound} It's {time_str}." if lang == "en" else f"{sound} Sono le {time_str}."
         return {

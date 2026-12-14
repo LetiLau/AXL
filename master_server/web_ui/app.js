@@ -106,8 +106,14 @@
     const settingOptReconnectLabel = document.getElementById("setting-opt-reconnect-label");
     const settingOptSubtitles = document.getElementById("setting-opt-subtitles");
     const settingOptSubtitlesLabel = document.getElementById("setting-opt-subtitles-label");
-    const settingOptLang = document.getElementById("setting-opt-lang");
-    const settingOptLangLabel = document.getElementById("setting-opt-lang-label");
+    const settingOptCustomize = document.getElementById("setting-opt-customize");
+    const settingOptCustomizeLabel = document.getElementById("setting-opt-customize-label");
+    const customizeSubmenu = document.getElementById("customize-submenu");
+    const customizeSubmenuHeader = document.getElementById("customize-submenu-header");
+    const customizeOptLang = document.getElementById("customize-opt-lang");
+    const customizeOptLangLabel = document.getElementById("customize-opt-lang-label");
+    const customizeOptTime = document.getElementById("customize-opt-time");
+    const customizeOptTimeLabel = document.getElementById("customize-opt-time-label");
     const settingOptKillKiosk = document.getElementById("setting-opt-kill-kiosk");
     const settingOptKillKioskLabel = document.getElementById("setting-opt-kill-kiosk-label");
     const muteBtn = document.getElementById("mute-btn");
@@ -137,6 +143,13 @@
             }
         } catch (_) {}
         return "it";
+    })();
+    let timeFormat = (() => {
+        try {
+            const saved = localStorage.getItem("axl_time_format");
+            if (saved === "12h" || saved === "24h") return saved;
+        } catch (_) {}
+        return "24h";
     })();
     let lastUserPresetKey = null;
     let lastAxlPreset = { key: "startup", params: {} };
@@ -175,8 +188,14 @@
             settingReconnect: "Riconnetti WebSocket",
             settingSubtitlesOn: "Trascrizione: ON",
             settingSubtitlesOff: "Trascrizione: OFF",
-            settingLang: "Lingua UI: ITA",
+            settingCustomize: "Personalizza",
+            settingCustomizeTitle: "Apri opzioni lingua e formato orario",
+            customizeHeader: "PERSONALIZZA UI:",
+            settingLang: "Lingua: ITA",
             settingLangTitle: "Clicca per passare a Inglese (ENG)",
+            customizeTime24: "Orario: 24H",
+            customizeTime12: "Orario: AM/PM",
+            customizeTimeTitle: "Clicca per alternare formato 24H / AM-PM",
             settingKillKiosk: "Arresta Kiosk & Mic",
             killKioskTitleActive: "Arresta l'app Kiosk e rilascia subito il microfono in background",
             killKioskTitleDisabled: "Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)",
@@ -260,8 +279,14 @@
             settingReconnect: "Reconnect WebSocket",
             settingSubtitlesOn: "Transcription: ON",
             settingSubtitlesOff: "Transcription: OFF",
-            settingLang: "UI Language: ENG",
+            settingCustomize: "Customize",
+            settingCustomizeTitle: "Open language and time format options",
+            customizeHeader: "CUSTOMIZE UI:",
+            settingLang: "Language: ENG",
             settingLangTitle: "Click to switch to Italian (ITA)",
+            customizeTime24: "Time: 24H",
+            customizeTime12: "Time: AM/PM",
+            customizeTimeTitle: "Click to toggle 24H / AM-PM format",
             settingKillKiosk: "Stop Kiosk & Mic",
             killKioskTitleActive: "Stop the Kiosk app and immediately release the background microphone",
             killKioskTitleDisabled: "Available only inside the Android Kiosk app (to stop microphone and process)",
@@ -450,10 +475,19 @@
     // ==========================================================================
     function updateClock() {
         const now = new Date();
-        const hh = String(now.getHours()).padStart(2, "0");
+        const rawHours = now.getHours();
         const mm = String(now.getMinutes()).padStart(2, "0");
         const ss = String(now.getSeconds()).padStart(2, "0");
-        if (clockTime) clockTime.textContent = `${hh}:${mm}:${ss}`;
+        if (clockTime) {
+            if (timeFormat === "12h") {
+                const ampm = rawHours >= 12 ? "PM" : "AM";
+                const h12 = rawHours % 12 || 12;
+                clockTime.textContent = `${h12}:${mm}:${ss} ${ampm}`;
+            } else {
+                const hh = String(rawHours).padStart(2, "0");
+                clockTime.textContent = `${hh}:${mm}:${ss}`;
+            }
+        }
 
         const options = { weekday: "short", day: "2-digit", month: "short", year: "numeric" };
         const locale = (uiLang === "en") ? "en-GB" : "it-IT";
@@ -587,7 +621,34 @@
         });
     }
 
+    function closeCustomizeSubmenu() {
+        if (customizeSubmenu) {
+            customizeSubmenu.classList.remove("open");
+            customizeSubmenu.hidden = true;
+        }
+        if (settingOptCustomize) {
+            settingOptCustomize.classList.remove("open");
+            settingOptCustomize.setAttribute("aria-expanded", "false");
+        }
+    }
+
+    function toggleCustomizeSubmenu() {
+        if (!customizeSubmenu) return;
+        const isOpen = customizeSubmenu.classList.contains("open");
+        if (isOpen) {
+            closeCustomizeSubmenu();
+        } else {
+            customizeSubmenu.hidden = false;
+            customizeSubmenu.classList.add("open");
+            if (settingOptCustomize) {
+                settingOptCustomize.classList.add("open");
+                settingOptCustomize.setAttribute("aria-expanded", "true");
+            }
+        }
+    }
+
     function closeSettingsPopup() {
+        closeCustomizeSubmenu();
         if (settingsPopup) {
             settingsPopup.classList.remove("open");
             settingsPopup.hidden = true;
@@ -742,8 +803,15 @@
         if (settingOptSubtitlesLabel) {
             settingOptSubtitlesLabel.textContent = subtitlesHidden ? t("settingSubtitlesOff") : t("settingSubtitlesOn");
         }
-        if (settingOptLangLabel) settingOptLangLabel.textContent = t("settingLang");
-        if (settingOptLang) settingOptLang.title = t("settingLangTitle");
+        if (settingOptCustomizeLabel) settingOptCustomizeLabel.textContent = t("settingCustomize");
+        if (settingOptCustomize) settingOptCustomize.title = t("settingCustomizeTitle");
+        if (customizeSubmenuHeader) customizeSubmenuHeader.textContent = t("customizeHeader");
+        if (customizeOptLangLabel) customizeOptLangLabel.textContent = t("settingLang");
+        if (customizeOptLang) customizeOptLang.title = t("settingLangTitle");
+        if (customizeOptTimeLabel) {
+            customizeOptTimeLabel.textContent = (timeFormat === "12h") ? t("customizeTime12") : t("customizeTime24");
+        }
+        if (customizeOptTime) customizeOptTime.title = t("customizeTimeTitle");
         if (settingOptKillKioskLabel) settingOptKillKioskLabel.textContent = t("settingKillKiosk");
         if (fullscreenBtn) fullscreenBtn.title = t("fullscreenTitle");
 
@@ -788,13 +856,48 @@
         }
     }
 
-    if (settingOptLang) {
-        settingOptLang.addEventListener("click", (e) => {
+    function applyTimeFormat(nextFormat, { persist = false, notifyServer = false } = {}) {
+        const normalized = (String(nextFormat || "").toLowerCase().trim() === "12h") ? "12h" : "24h";
+        timeFormat = normalized;
+        if (persist) {
+            try {
+                localStorage.setItem("axl_time_format", timeFormat);
+            } catch (_) {}
+        }
+        if (customizeOptTimeLabel) {
+            customizeOptTimeLabel.textContent = (timeFormat === "12h") ? t("customizeTime12") : t("customizeTime24");
+        }
+        if (customizeOptTime) customizeOptTime.title = t("customizeTimeTitle");
+        updateClock();
+
+        if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "SET_TIME_FORMAT", format: timeFormat }));
+        }
+    }
+
+    if (settingOptCustomize) {
+        settingOptCustomize.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleCustomizeSubmenu();
+        });
+    }
+
+    if (customizeOptLang) {
+        customizeOptLang.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
             const nextLang = (uiLang === "it") ? "en" : "it";
             applyUiLanguage(nextLang, { persist: true, notifyServer: true });
-            closeSettingsPopup();
+        });
+    }
+
+    if (customizeOptTime) {
+        customizeOptTime.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const nextFmt = (timeFormat === "24h") ? "12h" : "24h";
+            applyTimeFormat(nextFmt, { persist: true, notifyServer: true });
         });
     }
 
@@ -969,6 +1072,9 @@
                 if (msg.ui_language) {
                     applyUiLanguage(msg.ui_language, { persist: true, notifyServer: false });
                 }
+                if (msg.time_format) {
+                    applyTimeFormat(msg.time_format, { persist: true, notifyServer: false });
+                }
                 if (msg.security_mode) updateSecurityMode(msg.security_mode);
                 if (msg.state) setVisorState(msg.state);
                 if (msg.is_muted !== undefined) updateMuteUI(msg.is_muted);
@@ -1040,6 +1146,10 @@
 
             case "UI_LANGUAGE":
                 if (msg.lang) applyUiLanguage(msg.lang, { persist: true, notifyServer: false });
+                break;
+
+            case "TIME_FORMAT":
+                if (msg.format) applyTimeFormat(msg.format, { persist: true, notifyServer: false });
                 break;
 
             case "TRANSCRIPT":

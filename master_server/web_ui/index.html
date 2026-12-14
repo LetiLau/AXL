@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=14.1">
+    <link rel="stylesheet" href="style.css?v=14.2">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -160,14 +160,43 @@
                             </svg>
                             <span id="setting-opt-subtitles-label">Trascrizione: ON</span>
                         </button>
-                        <button type="button" class="mode-option-btn opt-setting" id="setting-opt-lang">
-                            <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="10"/>
-                                <line x1="2" y1="12" x2="22" y2="12"/>
-                                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-                            </svg>
-                            <span id="setting-opt-lang-label">Lingua UI: ITA</span>
-                        </button>
+                        <div class="setting-submenu-wrapper">
+                            <button type="button" class="mode-option-btn opt-setting opt-has-submenu" id="setting-opt-customize" aria-expanded="false">
+                                <svg class="setting-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="15 18 9 12 15 6"/>
+                                </svg>
+                                <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="4" y1="21" x2="4" y2="14"/>
+                                    <line x1="4" y1="10" x2="4" y2="3"/>
+                                    <line x1="12" y1="21" x2="12" y2="12"/>
+                                    <line x1="12" y1="8" x2="12" y2="3"/>
+                                    <line x1="20" y1="21" x2="20" y2="16"/>
+                                    <line x1="20" y1="12" x2="20" y2="3"/>
+                                    <line x1="1" y1="14" x2="7" y2="14"/>
+                                    <line x1="9" y1="8" x2="15" y2="8"/>
+                                    <line x1="17" y1="16" x2="23" y2="16"/>
+                                </svg>
+                                <span id="setting-opt-customize-label">Personalizza</span>
+                            </button>
+                            <div id="customize-submenu" class="mode-selector-popup customize-submenu" hidden>
+                                <div id="customize-submenu-header" class="mode-popup-header">PERSONALIZZA UI:</div>
+                                <button type="button" class="mode-option-btn opt-setting" id="customize-opt-lang">
+                                    <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10"/>
+                                        <line x1="2" y1="12" x2="22" y2="12"/>
+                                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                                    </svg>
+                                    <span id="customize-opt-lang-label">Lingua: ITA</span>
+                                </button>
+                                <button type="button" class="mode-option-btn opt-setting" id="customize-opt-time">
+                                    <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10"/>
+                                        <polyline points="12 6 12 12 16 14"/>
+                                    </svg>
+                                    <span id="customize-opt-time-label">Orario: 24H</span>
+                                </button>
+                            </div>
+                        </div>
                         <button type="button" class="mode-option-btn opt-setting opt-kill-kiosk disabled-muted" id="setting-opt-kill-kiosk" disabled title="Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
