@@ -64,3 +64,7 @@ testing_commands.txt
 nota_utile_per_siti.md
 #temp gitignore
 /temp_axl_dog/
+
+
+# A-X-L slave_node in Rust
+slave_node_rs/target
