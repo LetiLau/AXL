@@ -1191,6 +1191,14 @@
                 }
                 break;
 
+            case "MUSIC_LIKE_RESULT":
+                if (msg.ok) {
+                    console.info("[SPOTIFY LIKE]", msg.message || "Saved to Liked Songs");
+                } else {
+                    console.warn("[SPOTIFY LIKE]", msg.message || "Could not save track");
+                }
+                break;
+
             case "MUSIC_STATE":
                 resetInactivityTimer();
                 if (msg.action === "pause" || msg.action === "stop") {
@@ -2908,6 +2916,8 @@
     const musicTrackTitle = document.getElementById("music-track-title");
     const musicTrackArtist = document.getElementById("music-track-artist");
     const musicTrackAlbum = document.getElementById("music-track-album");
+    const musicMetaCol = document.getElementById("music-meta-col");
+    const musicLikeHeart = document.getElementById("music-like-heart");
     const musicSeekSlider = document.getElementById("music-seek-slider");
     const musicTimeCur = document.getElementById("music-time-cur");
     const musicTimeTot = document.getElementById("music-time-tot");
@@ -3364,6 +3374,13 @@
         }
     }
 
+    function triggerMusicLikeHeart() {
+        if (!musicLikeHeart) return;
+        musicLikeHeart.classList.remove("animate");
+        void musicLikeHeart.offsetWidth;
+        musicLikeHeart.classList.add("animate");
+    }
+
     function initMusicPlayerControls() {
         if (musicCloseBtn) {
             musicCloseBtn.addEventListener("click", () => {
@@ -3380,6 +3397,33 @@
                 sendMusicCommand({ action: "refresh" });
             });
         }
+        if (musicMetaCol) {
+            let lastTapMs = 0;
+            let lastLikeTriggerMs = 0;
+            const handleDoubleLike = () => {
+                const now = Date.now();
+                if (now - lastLikeTriggerMs < 450) return;
+                if (!currentMusicData.track_uri) return;
+                lastLikeTriggerMs = now;
+                triggerMusicLikeHeart();
+                sendMusicCommand({ action: "like", track_uri: currentMusicData.track_uri });
+            };
+            musicMetaCol.addEventListener("dblclick", (e) => {
+                e.preventDefault();
+                handleDoubleLike();
+            });
+            musicMetaCol.addEventListener("touchend", (e) => {
+                const now = Date.now();
+                if (now - lastTapMs > 40 && now - lastTapMs <= 340) {
+                    lastTapMs = 0;
+                    e.preventDefault();
+                    handleDoubleLike();
+                } else {
+                    lastTapMs = now;
+                }
+            }, { passive: false });
+        }
+
         if (musicBtnPlay) {
             musicBtnPlay.addEventListener("click", () => {
                 musicPausePendingUntil = 0;

@@ -1786,6 +1786,22 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                     sonos_ip = last_music.get("sonos_ip")
                     if action == "refresh":
                         await stream_manager.push_music_snapshot(force=True)
+                    elif action == "like":
+                        if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+                            target_uri = str(msg.get("track_uri") or last_music.get("track_uri") or "").strip()
+                            res = await asyncio.to_thread(spotify_controller.save_track_to_liked, target_uri)
+                            logger.info(f"[UI MUSIC LIKE] ok={res.get('ok')} -> {res.get('message')}")
+                            try:
+                                await websocket.send_json({
+                                    "type": "MUSIC_LIKE_RESULT",
+                                    "ok": bool(res.get("ok")),
+                                    "needs_reauth": bool(res.get("needs_reauth")),
+                                    "message": res.get("message", ""),
+                                })
+                            except Exception:
+                                pass
+                        else:
+                            logger.warning("[UI MUSIC LIKE] Spotify not configured or not authenticated.")
                     elif last_music.get("source") == "sonos_lan" and sonos_ip:
                         if action == "toggle":
                             is_playing = bool(last_music.get("playing"))

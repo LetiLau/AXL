@@ -1554,11 +1554,70 @@ body.music-active.telemetry-active .telemetry-panel {
 }
 
 .music-meta-col {
+    position: relative;
     min-width: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
     gap: 2px;
+    cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;
+}
+
+.music-like-heart {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    color: var(--music-c1);
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0.35);
+    filter: drop-shadow(0 0 14px rgba(var(--music-c1-rgb), 0.85)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+    z-index: 12;
+}
+
+.music-like-heart svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.music-like-heart.animate {
+    animation: music-ig-heart 1.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes music-ig-heart {
+    0% {
+        opacity: 0;
+        transform: translate(-50%, -45%) scale(0.32) rotate(-8deg);
+    }
+    18% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.22) rotate(6deg);
+    }
+    34% {
+        opacity: 1;
+        transform: translate(-50%, -54%) scale(0.96) rotate(-5deg);
+    }
+    50% {
+        opacity: 1;
+        transform: translate(-44%, -60%) scale(1.04) rotate(7deg);
+    }
+    68% {
+        opacity: 0.92;
+        transform: translate(-56%, -72%) scale(1.08) rotate(-8deg);
+    }
+    84% {
+        opacity: 0.48;
+        transform: translate(-46%, -86%) scale(1.16) rotate(6deg);
+    }
+    100% {
+        opacity: 0;
+        transform: translate(-52%, -102%) scale(1.26) rotate(-4deg);
+    }
 }
 
 .music-track-title {

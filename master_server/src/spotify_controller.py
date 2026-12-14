@@ -140,6 +140,8 @@ SPOTIFY_SCOPES = " ".join([
     "user-read-playback-state",
     "user-modify-playback-state",
     "user-read-currently-playing",
+    "user-library-read",
+    "user-library-modify",
 ])
 
 # Common prepositions and filler words stripped when resolving a spoken target name
@@ -2172,6 +2174,31 @@ class SpotifyController:
     def extract_album_theme_colors(self, image_url: str) -> Optional[Dict[str, str]]:
         """Extracts 2 vibrant gradient colors from the given album-art URL."""
         return extract_album_theme_colors(image_url)
+
+    def save_track_to_liked(self, track_uri_or_id: str) -> Dict[str, Any]:
+        """Saves a Spotify track to the user's Liked Songs ('Brani che ti piacciono')."""
+        raw = str(track_uri_or_id or "").strip()
+        if not raw:
+            return {"ok": False, "message": "Nessun brano attivo da salvare."}
+        track_id = raw.split(":")[-1] if ":" in raw else raw
+        if not re.fullmatch(r"[A-Za-z0-9]{10,40}", track_id):
+            return {"ok": False, "message": f"ID brano Spotify non valido: {raw}"}
+        track_uri = f"spotify:track:{track_id}"
+        try:
+            resp = self._api_request("PUT", "/me/library", params={"uris": track_uri})
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+        if resp.status_code in (200, 201, 204):
+            logger.info(f"[SPOTIFY LIKE] Saved track '{track_uri}' to Liked Songs.")
+            return {"ok": True, "track_id": track_id, "message": "Aggiunto ai brani che ti piacciono."}
+        if resp.status_code == 403:
+            logger.warning("[SPOTIFY LIKE] 403 Forbidden: token missing 'user-library-modify' scope or restricted. Re-auth via /spotify/login.")
+            return {
+                "ok": False,
+                "needs_reauth": True,
+                "message": "Permesso Spotify mancante (user-library-modify): riautorizza su /spotify/login.",
+            }
+        return {"ok": False, "message": f"Spotify API error ({resp.status_code}): {resp.text}"}
 
 
 # Singleton instance shared across commands, FastAPI endpoints, and admin console
