@@ -56,7 +56,21 @@ _AUTH_CONTEXT: Dict[str, Any] = {
     "identity": "owner",
     "security_mode": "friendly",
     "similarity_score": 1.0,
+    "time_format": "24h",
 }
+
+
+def format_clock_time(
+    dt: datetime.datetime,
+    time_format: str = "24h",
+    include_seconds: bool = False,
+) -> str:
+    """Formats a datetime in either 24h ('14:30') or 12h AM/PM ('2:30 PM')."""
+    fmt = str(time_format or "24h").strip().lower()
+    if fmt in ("12h", "12", "ampm", "am/pm"):
+        raw = dt.strftime("%I:%M:%S %p" if include_seconds else "%I:%M %p")
+        return raw.lstrip("0")
+    return dt.strftime("%H:%M:%S" if include_seconds else "%H:%M")
 
 
 def set_command_auth_context(
@@ -64,6 +78,7 @@ def set_command_auth_context(
     identity: str,
     security_mode: str,
     similarity_score: float = 1.0,
+    time_format: str = "24h",
 ):
     """Updates the active utterance biometric context before LLM tool execution."""
     global _AUTH_CONTEXT
@@ -72,6 +87,7 @@ def set_command_auth_context(
         "identity": str(identity),
         "security_mode": str(security_mode).lower(),
         "similarity_score": float(similarity_score),
+        "time_format": "12h" if str(time_format or "").lower().strip() in ("12h", "12", "ampm", "am/pm") else "24h",
     }
 
 
@@ -185,7 +201,8 @@ def get_current_time() -> str:
     Use this whenever the user asks for the time, date, or day.
     """
     now = datetime.datetime.now().astimezone()
-    time_str = now.strftime("%H:%M:%S")
+    fmt = _AUTH_CONTEXT.get("time_format", "24h")
+    time_str = format_clock_time(now, fmt, include_seconds=True)
     date_str = now.strftime("%A, %B %d, %Y")
     tz_str = now.strftime("%Z (UTC%z)")
     logger.info(f"[COMMAND: get_current_time] Exact device time: {time_str} ({tz_str})")
@@ -422,23 +439,40 @@ def list_music_devices() -> str:
     return " | ".join(parts)
 
 
-def get_now_playing() -> str:
+def get_now_playing(lang: str = "it") -> str:
     """
-    Returns the track currently playing on Spotify and which speaker/device it is playing on.
+    Returns the track currently playing on Spotify (or Sonos LAN fallback) and which speaker/device it is playing on.
     """
     logger.info("[COMMAND: get_now_playing] Querying active Spotify playback...")
-    if not spotify_controller.is_configured() or not spotify_controller.is_authenticated():
-        return "Spotify Web API is not connected yet."
-    try:
-        pb = spotify_controller.get_current_playback()
-        if not pb.get("track"):
-            return pb.get("message", "No track currently playing on Spotify.")
-        state_str = "Now playing" if pb.get("playing") else "Paused"
-        artists = f" by {pb['artists']}" if pb.get("artists") else ""
-        dev = f" on {pb['device_name']}" if pb.get("device_name") else ""
-        return f"{state_str}: '{pb['track']}'{artists}{dev}."
-    except Exception as exc:
-        return f"Error fetching current playback: {exc}"
+    pb: Optional[Dict[str, Any]] = None
+    if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+        try:
+            pb = spotify_controller.get_current_playback()
+        except Exception as exc:
+            return f"Errore durante il controllo della riproduzione: {exc}" if lang == "it" else f"Error fetching current playback: {exc}"
+
+    if not pb or not pb.get("track"):
+        sonos_pb = spotify_controller.get_sonos_now_playing()
+        if sonos_pb and sonos_pb.get("track"):
+            pb = sonos_pb
+
+    if not pb or not pb.get("track"):
+        if not spotify_controller.is_configured() or not spotify_controller.is_authenticated():
+            return "Spotify Web API non è ancora collegato." if lang == "it" else "Spotify Web API is not connected yet."
+        return "Non c'è nessuna canzone in riproduzione al momento." if lang == "it" else "No track currently playing on Spotify."
+
+    is_playing = bool(pb.get("playing"))
+    artists = pb.get("artists") or ""
+    dev_name = pb.get("device_name") or ""
+    if lang == "en":
+        state_str = "Now playing" if is_playing else "Paused"
+        art_str = f" by {artists}" if artists else ""
+        dev_str = f" on {dev_name}" if dev_name else ""
+        return f"{state_str}: '{pb['track']}'{art_str}{dev_str}."
+    state_str = "Stai ascoltando" if is_playing else "In pausa"
+    art_str = f" di {artists}" if artists else ""
+    dev_str = f" su {dev_name}" if dev_name else ""
+    return f"{state_str} '{pb['track']}'{art_str}{dev_str}."
 
 
 _WMO_WEATHER_CODES: Dict[int, str] = {
@@ -2131,8 +2165,16 @@ def detect_music_fast_path(text: str, lang: str = "it") -> Optional[Dict[str, An
         return {"handled": True, "type": "music_volume", "reply": f"{get_random_dog_sound()} {res}"}
 
     # 9. Now playing
-    if re.match(r"^(?:che\s+canzone\s+[eè]|cosa\s+sta\s+suonando|titolo\s+(?:della\s+)?canzone|what(?:'s|\s+is)\s+playing)$", low):
-        res = get_now_playing()
+    if re.match(
+        r"^(?:che\s+canzone\s+(?:[eè]|sta\s+suonando)(?:\s+questa)?|"
+        r"cosa\s+(?:sto\s+ascoltando|stai\s+suonando|sta\s+suonando|sta\s+passando|ascolto)|"
+        r"che\s+sto\s+ascoltando|"
+        r"(?:qual\s+[eè]|come\s+si\s+chiama)\s+(?:questa|la)\s+(?:canzone|traccia|brano)|"
+        r"titolo\s+(?:della\s+)?canzone|"
+        r"what(?:'s|\s+is)\s+(?:playing|this\s+song)|what\s+(?:music|song|track)\s+is\s+(?:on|playing)|what\s+am\s+i\s+listening\s+to)$",
+        low,
+    ):
+        res = get_now_playing(lang=lang)
         return {"handled": True, "type": "music_now_playing", "reply": f"{get_random_dog_sound()} {res}"}
 
     # 9b. Transfer / switch active speaker (e.g. 'usa sonos', 'passa su salotto', 'sposta sul pc')
@@ -2204,6 +2246,7 @@ def handle_local_fast_path(
     security_mode: str = "friendly",
     similarity_score: float = 1.0,
     lang: Optional[str] = None,
+    time_format: str = "24h",
 ) -> Optional[Dict[str, Any]]:
     """
     Tier-1 Local Fast Path / Intent Router (Bilingual Italian / English).
@@ -2227,7 +2270,7 @@ def handle_local_fast_path(
     c_type = detect_clock_date_intent(text)
     if c_type == "both":
         now = datetime.datetime.now()
-        time_str = now.strftime('%H:%M')
+        time_str = format_clock_time(now, time_format, include_seconds=False)
         base_d = now.date()
         date_info = parse_relative_date(text, base_date=base_d)
         tgt_date = date_info["target_date"]
@@ -2261,7 +2304,7 @@ def handle_local_fast_path(
         }
     elif c_type == "time":
         now = datetime.datetime.now()
-        time_str = now.strftime('%H:%M')
+        time_str = format_clock_time(now, time_format, include_seconds=False)
         sound = get_random_dog_sound()
         reply = f"{sound} It's {time_str}." if lang == "en" else f"{sound} Sono le {time_str}."
         return {

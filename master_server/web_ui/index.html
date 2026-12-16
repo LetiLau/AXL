@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>A-X-L // Cybernetic Visor</title>
-    <link rel="stylesheet" href="style.css?v=12.1">
+    <link rel="stylesheet" href="style.css?v=14.8">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -59,23 +59,26 @@
 
                 <!-- Unified Telemetry Dropdown (Consolidates Server, Slave, Kiosk, Split) -->
                 <div class="telem-badge-wrapper">
-                    <button type="button" id="telem-btn" class="badge badge-telem-btn" title="Apri selettore telemetria hardware">TELEM: OFF ▾</button>
+                    <button type="button" id="telem-btn" class="badge badge-telem-btn" title="Apri selettore telemetria hardware">
+                        <span id="telem-btn-label">TELEM: OFF</span>
+                        <svg class="dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
                     <div id="telem-popup" class="mode-selector-popup telem-popup" hidden>
-                        <div class="mode-popup-header">TELEMETRIA HARDWARE:</div>
+                        <div id="telem-popup-header" class="mode-popup-header">TELEMETRIA HARDWARE:</div>
                         <button type="button" class="mode-option-btn opt-telem" id="telem-opt-server" data-target="server">
                             <span class="telem-opt-indicator"></span>
-                            <span>🖥️ Master Server</span>
+                            <span id="telem-opt-server-label">🖥️ Master Server</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-telem" id="telem-opt-slave" data-target="slave">
                             <span class="telem-opt-indicator"></span>
-                            <span>💻 Slave PC (Fedora)</span>
+                            <span id="telem-opt-slave-label">💻 Slave PC</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-telem disabled-muted" id="telem-opt-kiosk" data-target="kiosk" disabled title="Disponibile solo all'interno dell'app Android Kiosk">
                             <span class="telem-opt-indicator"></span>
-                            <span>📱 Android Kiosk (A33)</span>
+                            <span id="telem-opt-kiosk-label">📱 Android Kiosk</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-telem opt-close-telem" id="telem-opt-close">
-                            <span>✕ Chiudi Telemetria</span>
+                            <span id="telem-opt-close-label">✕ Chiudi Telemetria</span>
                         </button>
                     </div>
                 </div>
@@ -95,7 +98,10 @@
                     </svg>
                 </button>
                 <div class="mode-badge-wrapper">
-                    <button type="button" id="sec-mode-badge" class="badge badge-friendly mode-unlocked" title="Clicca per visualizzare o cambiare modalità di sicurezza">MODE: FRIENDLY ▾</button>
+                    <button type="button" id="sec-mode-badge" class="badge badge-friendly mode-unlocked" title="Clicca per visualizzare o cambiare modalità di sicurezza">
+                        <span id="sec-mode-label">MODE: FRIENDLY</span>
+                        <svg class="dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
                     <div id="mode-selector-popup" class="mode-selector-popup" hidden>
                         <div id="mode-popup-header" class="mode-popup-header">IMPOSTA SICUREZZA (BLOCCO VOCALE):</div>
                         <button type="button" class="mode-option-btn opt-friendly" data-mode="friendly" id="mode-opt-friendly">
@@ -104,7 +110,7 @@
                         </button>
                         <button type="button" class="mode-option-btn opt-restrict" data-mode="restrict" id="mode-opt-restrict">
                             <span class="mode-opt-icon">🔒</span>
-                            <span class="mode-opt-text">RESTRICT (Owner &amp; Friends)</span>
+                            <span class="mode-opt-text">RESTRICT (Owner &amp; Amici)</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-paranoid" data-mode="paranoid" id="mode-opt-paranoid">
                             <span class="mode-opt-icon">🚨</span>
@@ -122,7 +128,7 @@
                         </svg>
                     </button>
                     <div id="settings-popup" class="mode-selector-popup settings-popup" hidden>
-                        <div class="mode-popup-header">A-X-L // STRUMENTI &amp; CONTROLLI:</div>
+                        <div id="settings-popup-header" class="mode-popup-header">A-X-L // STRUMENTI &amp; CONTROLLI:</div>
                         <button type="button" class="mode-option-btn opt-setting" id="setting-opt-reload">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
@@ -130,35 +136,73 @@
                                 <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
                                 <path d="M21 21v-5h-5"/>
                             </svg>
-                            <span>Ricarica Pagina (Reload UI)</span>
+                            <span id="setting-opt-reload-label">Ricarica Pagina</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-setting" id="setting-opt-ip">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
                             </svg>
-                            <span>Configura / Info IP Master</span>
+                            <span id="setting-opt-ip-label">Configura / Info IP Master</span>
                         </button>
                         <button type="button" class="mode-option-btn opt-setting" id="setting-opt-reconnect">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
                                 <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
                             </svg>
-                            <span>Riconnetti WebSocket</span>
+                            <span id="setting-opt-reconnect-label">Riconnetti WebSocket</span>
                         </button>
-                        <button type="button" class="mode-option-btn opt-setting" id="setting-opt-lang">
+                        <button type="button" class="mode-option-btn opt-setting" id="setting-opt-subtitles">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="10"/>
-                                <line x1="2" y1="12" x2="22" y2="12"/>
-                                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                                <line x1="6" y1="12" x2="10" y2="12"/>
+                                <line x1="14" y1="12" x2="18" y2="12"/>
+                                <line x1="6" y1="16" x2="14" y2="16"/>
                             </svg>
-                            <span>Lingua UI: ENG ▾</span>
+                            <span id="setting-opt-subtitles-label">Trascrizione: ON</span>
                         </button>
+                        <div class="setting-submenu-wrapper">
+                            <button type="button" class="mode-option-btn opt-setting opt-has-submenu" id="setting-opt-customize" aria-expanded="false">
+                                <svg class="setting-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="15 18 9 12 15 6"/>
+                                </svg>
+                                <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="4" y1="21" x2="4" y2="14"/>
+                                    <line x1="4" y1="10" x2="4" y2="3"/>
+                                    <line x1="12" y1="21" x2="12" y2="12"/>
+                                    <line x1="12" y1="8" x2="12" y2="3"/>
+                                    <line x1="20" y1="21" x2="20" y2="16"/>
+                                    <line x1="20" y1="12" x2="20" y2="3"/>
+                                    <line x1="1" y1="14" x2="7" y2="14"/>
+                                    <line x1="9" y1="8" x2="15" y2="8"/>
+                                    <line x1="17" y1="16" x2="23" y2="16"/>
+                                </svg>
+                                <span id="setting-opt-customize-label">Personalizza</span>
+                            </button>
+                            <div id="customize-submenu" class="mode-selector-popup customize-submenu" hidden>
+                                <div id="customize-submenu-header" class="mode-popup-header">PERSONALIZZA UI:</div>
+                                <button type="button" class="mode-option-btn opt-setting" id="customize-opt-lang">
+                                    <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10"/>
+                                        <line x1="2" y1="12" x2="22" y2="12"/>
+                                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                                    </svg>
+                                    <span id="customize-opt-lang-label">Lingua: ITA</span>
+                                </button>
+                                <button type="button" class="mode-option-btn opt-setting" id="customize-opt-time">
+                                    <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10"/>
+                                        <polyline points="12 6 12 12 16 14"/>
+                                    </svg>
+                                    <span id="customize-opt-time-label">Orario: 24H</span>
+                                </button>
+                            </div>
+                        </div>
                         <button type="button" class="mode-option-btn opt-setting opt-kill-kiosk disabled-muted" id="setting-opt-kill-kiosk" disabled title="Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)">
                             <svg class="setting-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
                                 <line x1="12" y1="2" x2="12" y2="12"/>
                             </svg>
-                            <span>Arresta Kiosk &amp; Mic</span>
+                            <span id="setting-opt-kill-kiosk-label">Arresta Kiosk &amp; Mic</span>
                         </button>
                     </div>
                 </div>
@@ -171,7 +215,7 @@
             </div>
 
             <!-- Master Server Mini Sparklines (Anchored top-right under header line, zero layout-shift) -->
-            <div id="server-mini-telem" class="server-mini-telem" title="Master Server: Live Status (CPU, GPU, MEM)">
+            <div id="server-mini-telem" class="server-mini-telem" role="button" tabindex="0" aria-label="Master Server Telemetry" title="Master Server: Stato Live (Clicca per aprire la telemetria completa)">
                 <div class="mini-telem-group" id="mini-cpu-group" title="CPU Load &amp; Temperature">
                     <span id="mini-cpu-label" class="mini-telem-label">CPU</span>
                     <span id="mini-cpu-temp" class="mini-telem-temp">--°C</span>
@@ -344,11 +388,21 @@
             <aside id="music-player-panel" class="music-player-panel" hidden>
                 <div class="music-top-bar">
                     <div class="music-pills-left">
+                        <span id="music-source-pill" class="music-source-badge" title="Sorgente attiva: Spotify Connect">
+                            <svg class="music-source-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.58 14.42a.62.62 0 0 1-.86.21c-2.36-1.44-5.33-1.77-8.83-.97a.62.62 0 1 1-.28-1.22c3.83-.87 7.12-.5 9.76 1.12.3.18.39.57.21.86zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.7-1.66-6.82-2.14-10.02-1.17a.78.78 0 1 1-.45-1.49c3.65-1.11 8.18-.57 11.28 1.33.37.23.48.71.26 1.07zm.11-2.83C14.67 8.95 9.32 8.77 6.23 9.71a.94.94 0 1 1-.54-1.8c3.55-1.08 9.46-.87 13.19 1.34a.94.94 0 0 1-.97 1.62z"/>
+                            </svg>
+                        </span>
                         <span id="music-status-pill" class="music-live-pill">
                             <span class="music-eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
                             <span id="music-status-text">LIVE</span>
                         </span>
-                        <span id="music-device-pill" class="music-device-pill" title="Dispositivo Spotify Connect attivo">🔊 Speaker</span>
+                        <span id="music-device-pill" class="music-device-pill" title="Dispositivo Spotify Connect attivo">
+                            <svg id="music-device-icon" class="music-device-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M17,22H7q-0.82,0-1.41-0.59T5,20V4Q5,3.17 5.59,2.59T7,2H17q0.82,0 1.41,0.59T19,4V20q0,0.82-0.59,1.41T17,22Zm0-2V4H7V20H17ZM13.41,8.41Q14,7.82 14,7T13.41,5.59T12,5T10.59,5.59Q10,6.18 10,7t0.59,1.41T12,9t1.41-0.59Zm1.41,9.41Q16,16.65 16,15t-1.17-2.83T12,11T9.18,12.18T8,15t1.18,2.82T12,19t2.83-1.18Zm-4.24-1.41Q10,15.83 10,15t0.59-1.41T12,13t1.41,0.59Q14,14.18 14,15t-0.59,1.41T12,17t-1.41-0.59ZM7,4V20V4Z"/>
+                            </svg>
+                            <span id="music-device-name" class="music-device-name">Speaker</span>
+                        </span>
                     </div>
                     <button type="button" id="music-close-btn" class="music-icon-mini" title="Ferma musica e chiudi player">✕</button>
                 </div>
@@ -358,10 +412,15 @@
                         <img id="music-art-img" class="music-art-img" src="" alt="Album Cover" hidden>
                         <div id="music-art-fallback" class="music-art-fallback">🎵</div>
                     </div>
-                    <div class="music-meta-col">
+                    <div id="music-meta-col" class="music-meta-col" title="Doppio tap per aggiungere ai Brani che ti piacciono">
                         <div id="music-track-title" class="music-track-title">Nessun brano</div>
                         <div id="music-track-artist" class="music-track-artist">Spotify Connect</div>
                         <div id="music-track-album" class="music-track-album"></div>
+                        <div id="music-like-heart" class="music-like-heart" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                            </svg>
+                        </div>
                     </div>
                 </div>
 
@@ -369,7 +428,7 @@
                     <input type="range" id="music-seek-slider" class="music-range-slider" min="0" max="1000" value="0" aria-label="Avanzamento brano">
                     <div class="music-time-row">
                         <span id="music-time-cur">0:00</span>
-                        <span id="music-time-tot">0:00</span>
+                        <span id="music-time-tot" role="button" tabindex="0" title="Clicca per alternare durata totale / tempo rimanente">0:00</span>
                     </div>
                 </div>
 
@@ -411,11 +470,11 @@
             <!-- Tactical Action Strip (On PC: [MIC] left, [ASK ME] right across top. On Kiosk: stacked next to Subtitles) -->
             <div class="hud-action-bar">
                 <button type="button" id="mute-btn" class="badge badge-mute-btn" title="Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)">
-                    <span id="mute-btn-icon" class="mute-icon">🎙️</span>
+                    <span id="mute-btn-icon" class="mute-icon" aria-hidden="true"><svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></span>
                     <span id="mute-btn-label">MIC: ATTIVO</span>
                 </button>
                 <button type="button" id="ask-btn" class="badge badge-ask-btn ask-friendly" title="Fai una domanda senza dire la wake-word">
-                    <span id="ask-btn-icon" class="mute-icon">💬</span>
+                    <span id="ask-btn-icon" class="mute-icon" aria-hidden="true"><svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg></span>
                     <span id="ask-btn-label">ASK ME...</span>
                 </button>
             </div>
@@ -458,6 +517,6 @@
     <!-- Alert Audio Strobe Glitch Overlay -->
     <div id="alert-strobe" class="alert-overlay"></div>
 
-    <script src="app.js?v=12.1"></script>
+    <script src="app.js?v=14.8"></script>
 </body>
 </html>

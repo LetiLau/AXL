@@ -1,9 +1,12 @@
+import logging
 import threading
 from typing import Optional
 import numpy as np
 
+logger = logging.getLogger("AXL-RingBuffer")
 
-class AudioRingBuffer:
+
+class _PythonAudioRingBuffer:
     """
     Fixed-size thread-safe circular buffer for raw PCM16 audio stream.
     Zero dynamic re-allocations during continuous streaming ingestion.
@@ -88,3 +91,14 @@ class AudioRingBuffer:
     @property
     def total_samples_written(self) -> int:
         return self._total_samples_written
+
+
+try:
+    from axl_audio_core import AudioRingBuffer as _RustAudioRingBuffer  # type: ignore[import-not-found]
+
+    AudioRingBuffer = _RustAudioRingBuffer
+    USING_RUST_CORE = True
+    logger.info("AudioRingBuffer accelerated via Rust (axl_audio_core).")
+except ImportError:
+    AudioRingBuffer = _PythonAudioRingBuffer
+    USING_RUST_CORE = False

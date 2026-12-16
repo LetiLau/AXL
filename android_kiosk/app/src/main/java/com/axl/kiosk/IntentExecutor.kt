@@ -26,7 +26,7 @@ object IntentExecutor {
                 }
                 "media_control" -> {
                     val cmd = commandJson.optString("command", "play_pause").lowercase()
-                    sendMediaKeyEvent(context, cmd)
+                    handleMediaControl(context, cmd)
                     true
                 }
                 "open_spotify" -> {
@@ -82,11 +82,34 @@ object IntentExecutor {
         Log.i(TAG, "Media volume set to $clampedPct% ($targetVol/$maxVol)")
     }
 
+    private fun handleMediaControl(context: Context, command: String) {
+        when (command) {
+            "volume_up" -> adjustMediaVolume(context, AudioManager.ADJUST_RAISE)
+            "volume_down" -> adjustMediaVolume(context, AudioManager.ADJUST_LOWER)
+            "mute" -> adjustMediaVolume(context, AudioManager.ADJUST_MUTE)
+            "unmute" -> adjustMediaVolume(context, AudioManager.ADJUST_UNMUTE)
+            else -> sendMediaKeyEvent(context, command)
+        }
+    }
+
+    private fun adjustMediaVolume(context: Context, direction: Int) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioManager.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            direction,
+            AudioManager.FLAG_SHOW_UI
+        )
+        val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        Log.i(TAG, "Adjusted media volume (dir=$direction): $currentVol/$maxVol")
+    }
+
     private fun sendMediaKeyEvent(context: Context, command: String) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val keyCode = when (command) {
             "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "prev", "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE

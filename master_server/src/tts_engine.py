@@ -152,12 +152,20 @@ class PiperTTSEngine:
         self.static_cache_dir = models_dir.parent / "assets" / "tts_cache"
         self.runtime_cache_dir = models_dir.parent / "data" / "tts_cache"
         self.voices: Dict[str, PiperVoice] = {}
+        self._piper_en_path: Optional[Path] = None
+        self._piper_lock = threading.Lock()
         self.pocket_model = None
         self.pocket_state = None
         self._pocket_lock = threading.Lock()
         self._diego_success_streak = 0
+        self._edge_failure_count = 0
         self._last_pocket_used = 0.0
-        self._pocket_ttl_sec = 300.0
+        self._last_piper_used = 0.0
+        self._offline_since: Optional[float] = None
+        self._online_since: Optional[float] = None
+        self._offline_load_grace_sec = float(os.getenv("AXL_OFFLINE_LOAD_GRACE_SEC", "3.0"))
+        self._offline_unload_sec = float(os.getenv("AXL_OFFLINE_UNLOAD_SEC", "120.0"))
+        self._pocket_ttl_sec = self._offline_unload_sec
         self.sfx_cache: Dict[str, bytes] = {}
         self.voice_cache: Dict[str, bytes] = {}
         self.sample_rate = 16000
@@ -262,22 +270,38 @@ class PiperTTSEngine:
         return merged
 
     def _load_local_voices(self):
-        """Pre-loads local Piper (English) and Pocket TTS (Italian fallback) models into memory."""
-        # 1. English: Bryce (Jarvis persona via Piper ONNX)
+        """Registers local offline fallback paths without loading weights into RAM at startup."""
+        # 1. English: Bryce (Jarvis persona via Piper ONNX) - lazy-loaded on demand
         bryce_path = self.models_dir / "en_US-bryce-medium.onnx"
         if bryce_path.exists():
-            logger.info(f"Loading English Piper model: {bryce_path.name}")
-            try:
-                self.voices["en"] = PiperVoice.load(str(bryce_path))
-                logger.info(f"English voice ({bryce_path.stem}) initialized.")
-            except Exception as exc:
-                logger.error(f"Failed to load English voice: {exc}", exc_info=True)
+            self._piper_en_path = bryce_path
+            logger.info(f"Registered English Piper offline fallback (lazy): {bryce_path.name}")
         else:
             logger.warning(f"English Piper model not found at {bryce_path}")
 
         # 2. Italian Offline Fallback: Pocket TTS (giovanni) is lazy-loaded on demand
         if not HAS_POCKET_TTS:
             logger.warning("pocket-tts package not installed; Italian offline fallback unavailable.")
+
+    def _ensure_piper_loaded(self, voice_key: str = "en") -> bool:
+        """Lazy-loads local Piper ONNX voice only when offline fallback is actually needed."""
+        if voice_key in self.voices:
+            return True
+        if voice_key != "en" or self._piper_en_path is None or not self._piper_en_path.exists():
+            return False
+
+        with self._piper_lock:
+            if voice_key in self.voices:
+                return True
+            logger.info(f"[TTS FALLBACK] Lazy-loading English Piper model: {self._piper_en_path.name}...")
+            try:
+                self.voices[voice_key] = PiperVoice.load(str(self._piper_en_path))
+                self._last_piper_used = time.monotonic()
+                logger.info(f"English voice ({self._piper_en_path.stem}) initialized.")
+                return True
+            except Exception as exc:
+                logger.error(f"Failed to load English Piper voice: {exc}", exc_info=True)
+                return False
 
     def _ensure_pocket_loaded(self) -> bool:
         """Lazy-loads Pocket TTS (giovanni) on CPU only when offline fallback is actually needed."""
@@ -314,19 +338,64 @@ class PiperTTSEngine:
                 self.pocket_state = None
                 return False
 
-    def _maybe_unload_pocket(self):
-        """Frees Pocket TTS weights from RAM once Diego has recovered and is stable."""
-        self._diego_success_streak += 1
-        if self.pocket_model is None:
+    def has_loaded_offline_models(self) -> bool:
+        """Returns True if any local fallback TTS model (Pocket or Piper) is currently in RAM."""
+        return self.pocket_model is not None or bool(self.voices)
+
+    def _unload_offline_models(self, reason: str):
+        """Frees Pocket TTS and Piper ONNX weights from RAM."""
+        unloaded = []
+        with self._pocket_lock:
+            if self.pocket_model is not None or self.pocket_state is not None:
+                self.pocket_model = None
+                self.pocket_state = None
+                unloaded.append("Pocket TTS")
+
+        with self._piper_lock:
+            if self.voices:
+                self.voices.clear()
+                unloaded.append("Piper EN")
+
+        if unloaded:
+            gc.collect()
+            logger.info(f"[TTS RAM CLEANUP] {reason}; unloaded {', '.join(unloaded)} from RAM.")
+
+    def maybe_cleanup_offline_models(self, internet_ok: bool):
+        """
+        Called periodically by the server heartbeat:
+        Tracks how long Internet has been back and unloads offline fallback models
+        once the connection is stably restored for `_offline_unload_sec`.
+        """
+        now = time.monotonic()
+        if not internet_ok:
+            self._online_since = None
             return
-        idle_after_recovery = (time.monotonic() - self._last_pocket_used) >= self._pocket_ttl_sec
+
+        if self._online_since is None:
+            self._online_since = now
+
+        if not self.has_loaded_offline_models():
+            return
+
+        online_stable = (now - self._online_since) >= self._offline_unload_sec
+        pocket_idle = (self.pocket_model is None) or ((now - self._last_pocket_used) >= self._offline_unload_sec)
+        piper_idle = (not self.voices) or ((now - self._last_piper_used) >= self._offline_unload_sec)
+
+        if online_stable and pocket_idle and piper_idle:
+            self._unload_offline_models(
+                f"Internet stable for {int(now - self._online_since)}s"
+            )
+
+    def _maybe_unload_pocket(self):
+        """Frees offline fallback weights from RAM once Diego has recovered and is stable."""
+        self._diego_success_streak += 1
+        self._edge_failure_count = 0
+        self._offline_since = None
+        if not self.has_loaded_offline_models():
+            return
+        idle_after_recovery = (time.monotonic() - max(self._last_pocket_used, self._last_piper_used)) >= self._pocket_ttl_sec
         if self._diego_success_streak >= 3 or idle_after_recovery:
-            with self._pocket_lock:
-                if self.pocket_model is not None:
-                    self.pocket_model = None
-                    self.pocket_state = None
-                    gc.collect()
-                    logger.info("[TTS] Diego recovered; unloaded Pocket TTS fallback from RAM.")
+            self._unload_offline_models("Diego recovered")
 
     @staticmethod
     def _detect_language(text: str) -> str:
@@ -491,10 +560,14 @@ class PiperTTSEngine:
         Synchronous local synthesis via Piper ONNX.
         Resamples output to 16000Hz if the model native rate is 22050Hz.
         """
+        if not self._ensure_piper_loaded(voice_key):
+            logger.error("No local Piper voice loaded.")
+            return b""
         voice = self.voices.get(voice_key) or next(iter(self.voices.values()), None)
         if not voice:
             logger.error("No local Piper voice loaded.")
             return b""
+        self._last_piper_used = time.monotonic()
 
         # Tuned parameters for local synthesis to prevent eating consonants
         syn_cfg = SynthesisConfig(
@@ -608,22 +681,43 @@ class PiperTTSEngine:
         diego_text = self._english_numbers_to_words(clean_text) if target_lang == "en" else clean_text
         speech_pcm = await self._synthesize_edge_tts(diego_text, voice_name="it-IT-DiegoNeural")
         if speech_pcm:
+            self._online_since = self._online_since or time.monotonic()
             self._maybe_unload_pocket()
             if len(clean_text) <= 220:
                 await asyncio.to_thread(self._save_runtime_cache, cache_key, speech_pcm)
             return speech_pcm
 
         self._diego_success_streak = 0
+        self._online_since = None
+        self._edge_failure_count += 1
+        if self._offline_since is None:
+            self._offline_since = time.monotonic()
+
+        # Grace period before loading heavy local fallback models into RAM on a transient blip
+        if not self.has_loaded_offline_models() and self._edge_failure_count == 1 and self._offline_load_grace_sec > 0:
+            grace_wait = min(self._offline_load_grace_sec, 5.0)
+            logger.info(
+                f"[TTS GRACE] Diego failed once; waiting {grace_wait:.1f}s and retrying before loading local fallback into RAM..."
+            )
+            await asyncio.sleep(grace_wait)
+            speech_pcm = await self._synthesize_edge_tts(diego_text, voice_name="it-IT-DiegoNeural")
+            if speech_pcm:
+                self._online_since = time.monotonic()
+                self._maybe_unload_pocket()
+                if len(clean_text) <= 220:
+                    await asyncio.to_thread(self._save_runtime_cache, cache_key, speech_pcm)
+                return speech_pcm
+
         if target_lang == "it":
             logger.warning("[TTS FALLBACK] Diego unavailable; synthesizing Italian via local Pocket TTS (giovanni).")
             speech_pcm = await asyncio.to_thread(self._synthesize_pocket_local, clean_text)
             return speech_pcm or b""
 
-        if "en" in self.voices:
+        if self._piper_en_path is not None:
             logger.warning("[TTS FALLBACK] Diego unavailable; synthesizing English via local Piper (Bryce).")
             return await asyncio.to_thread(self._synthesize_piper_local, clean_text, "en")
 
-        logger.warning("[TTS FALLBACK] Diego unavailable and local Piper English voice not loaded; trying ChristopherNeural.")
+        logger.warning("[TTS FALLBACK] Diego unavailable and local Piper English voice not found; trying ChristopherNeural.")
         speech_pcm = await self._synthesize_edge_tts(clean_text, voice_name="en-US-ChristopherNeural")
         return speech_pcm or b""
 

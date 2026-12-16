@@ -21,6 +21,7 @@
     const clockDate = document.getElementById("clock-date");
     const brandNodeTag = document.getElementById("brand-node-tag");
     const secModeBadge = document.getElementById("sec-mode-badge");
+    const secModeLabel = document.getElementById("sec-mode-label");
     const modeSelectorPopup = document.getElementById("mode-selector-popup");
     const connStatus = document.getElementById("connection-status");
     const connStatusText = document.getElementById("connection-status-text");
@@ -28,11 +29,17 @@
     
     // Unified Telemetry Selector Elements
     const telemBtn = document.getElementById("telem-btn");
+    const telemBtnLabel = document.getElementById("telem-btn-label");
     const telemPopup = document.getElementById("telem-popup");
+    const telemPopupHeader = document.getElementById("telem-popup-header");
     const telemOptServer = document.getElementById("telem-opt-server");
+    const telemOptServerLabel = document.getElementById("telem-opt-server-label");
     const telemOptSlave = document.getElementById("telem-opt-slave");
+    const telemOptSlaveLabel = document.getElementById("telem-opt-slave-label");
     const telemOptKiosk = document.getElementById("telem-opt-kiosk");
+    const telemOptKioskLabel = document.getElementById("telem-opt-kiosk-label");
     const telemOptClose = document.getElementById("telem-opt-close");
+    const telemOptCloseLabel = document.getElementById("telem-opt-close-label");
 
     // Legacy button aliases for backwards compatibility
     const serverTelemBtn = telemOptServer;
@@ -90,11 +97,25 @@
     const fullscreenBtn = document.getElementById("fullscreen-btn");
     const settingsBtn = document.getElementById("settings-btn");
     const settingsPopup = document.getElementById("settings-popup");
+    const settingsPopupHeader = document.getElementById("settings-popup-header");
     const settingOptReload = document.getElementById("setting-opt-reload");
+    const settingOptReloadLabel = document.getElementById("setting-opt-reload-label");
     const settingOptIp = document.getElementById("setting-opt-ip");
+    const settingOptIpLabel = document.getElementById("setting-opt-ip-label");
     const settingOptReconnect = document.getElementById("setting-opt-reconnect");
-    const settingOptLang = document.getElementById("setting-opt-lang");
+    const settingOptReconnectLabel = document.getElementById("setting-opt-reconnect-label");
+    const settingOptSubtitles = document.getElementById("setting-opt-subtitles");
+    const settingOptSubtitlesLabel = document.getElementById("setting-opt-subtitles-label");
+    const settingOptCustomize = document.getElementById("setting-opt-customize");
+    const settingOptCustomizeLabel = document.getElementById("setting-opt-customize-label");
+    const customizeSubmenu = document.getElementById("customize-submenu");
+    const customizeSubmenuHeader = document.getElementById("customize-submenu-header");
+    const customizeOptLang = document.getElementById("customize-opt-lang");
+    const customizeOptLangLabel = document.getElementById("customize-opt-lang-label");
+    const customizeOptTime = document.getElementById("customize-opt-time");
+    const customizeOptTimeLabel = document.getElementById("customize-opt-time-label");
     const settingOptKillKiosk = document.getElementById("setting-opt-kill-kiosk");
+    const settingOptKillKioskLabel = document.getElementById("setting-opt-kill-kiosk-label");
     const muteBtn = document.getElementById("mute-btn");
     const muteBtnIcon = document.getElementById("mute-btn-icon");
     const muteBtnLabel = document.getElementById("mute-btn-label");
@@ -107,8 +128,241 @@
     let securityMode = "friendly";
     let isMuted = false;
     let isServerConnected = false;
+    let connectionState = "offline";
     let isTelemetryActive = false;
     let telemetryTarget = "slave";
+
+    // --- UI Bilingual State (ITA / ENG) ---
+    let hasSavedLocalLang = false;
+    let uiLang = (() => {
+        try {
+            const saved = localStorage.getItem("axl_ui_lang");
+            if (saved === "it" || saved === "en") {
+                hasSavedLocalLang = true;
+                return saved;
+            }
+        } catch (_) {}
+        return "it";
+    })();
+    let timeFormat = (() => {
+        try {
+            const saved = localStorage.getItem("axl_time_format");
+            if (saved === "12h" || saved === "24h") return saved;
+        } catch (_) {}
+        return "24h";
+    })();
+    let lastUserPresetKey = null;
+    let lastAxlPreset = { key: "startup", params: {} };
+
+    const UI_STRINGS = {
+        it: {
+            telemBtnTitle: "Apri selettore telemetria hardware",
+            telemHeader: "TELEMETRIA HARDWARE:",
+            telemServer: "🖥️ Master Server",
+            telemSlave: "💻 Slave PC",
+            telemKiosk: "📱 Android Kiosk",
+            telemClose: "✕ Chiudi Telemetria",
+            telemCloseTitle: "Chiudi Telemetria",
+            telemKioskTitleActive: "Visualizza telemetria hardware del dispositivo Android Kiosk",
+            telemKioskTitleDisabled: "Disponibile solo all'interno dell'app Android Kiosk (disattivato da browser PC)",
+            miniTelemTitle: "Master Server: Stato Live (Clicca per aprire la telemetria completa)",
+            wsOnlineTitle: "Stato: Connesso al Master Server via WebSocket",
+            wsConnectingTitle: "Stato: Connessione in corso al Master Server...",
+            wsOfflineTitle: "Stato: Offline. Clicca per riconnettere subito",
+            modeHeaderUnlocked: "IMPOSTA SICUREZZA (BLOCCO VOCALE):",
+            modeHeaderLocked: "STATO SICUREZZA (BLOCCO ATTIVO):",
+            modeFriendly: "FRIENDLY (Accesso Libero)",
+            modeRestrict: "RESTRICT (Owner & Amici)",
+            modeParanoid: "PARANOID (Solo Owner)",
+            modeLockMsg: (m) => `🔒 Sicurezza bloccata su ${m}. Solo l'Owner a voce può sbloccare.`,
+            modeBadgeTitleUnlocked: "Clicca per visualizzare o bloccare la sicurezza su Restrict o Paranoid",
+            modeBadgeTitleLocked: (m) => `Sicurezza ${m} bloccata. Clicca per visualizzare lo stato. Sblocco possibile solo dall'Owner a voce.`,
+            modeOptTitleCurrentFriendly: "Modalità corrente: FRIENDLY (Accesso Libero)",
+            modeOptTitleSet: (m) => `Clicca per impostare e bloccare su ${m}`,
+            modeOptTitleActiveLocked: (m) => `Modalità ATTIVA: ${m} (Bloccata da sicurezza biometrica)`,
+            modeOptTitleLockedOther: "Opzione bloccata: modifica consentita solo all'Owner a voce",
+            settingsBtnTitle: "A-X-L Strumenti & Controlli Rapidi",
+            settingsHeader: "A-X-L // STRUMENTI & CONTROLLI:",
+            settingReload: "Ricarica Pagina",
+            settingIp: "Configura / Info IP Master",
+            settingIpPrompt: "Configura Host / Indirizzo IP del Master Server:",
+            settingReconnect: "Riconnetti WebSocket",
+            settingSubtitlesOn: "Trascrizione: ON",
+            settingSubtitlesOff: "Trascrizione: OFF",
+            settingCustomize: "Personalizza",
+            settingCustomizeTitle: "Apri opzioni lingua e formato orario",
+            customizeHeader: "PERSONALIZZA UI:",
+            settingLang: "Lingua: ITA",
+            settingLangTitle: "Clicca per passare a Inglese (ENG)",
+            customizeTime24: "Orario: 24H",
+            customizeTime12: "Orario: AM/PM",
+            customizeTimeTitle: "Clicca per alternare formato 24H / AM-PM",
+            settingKillKiosk: "Arresta Kiosk & Mic",
+            killKioskTitleActive: "Arresta l'app Kiosk e rilascia subito il microfono in background",
+            killKioskTitleDisabled: "Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)",
+            fullscreenTitle: "Schermo Intero",
+            micActive: "MIC: ATTIVO",
+            micMuted: "MIC: MUTO",
+            micUnlockHint: "(CLICCA PER SBLOCCARE)",
+            micTitleOffline: "Master Server disconnesso (WS Offline): clicca per riconnettere.",
+            micTitleMuted: "Microfono disattivato. Clicca per riattivare l'ascolto vocale.",
+            micTitleActive: "Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)",
+            askTitleOffline: "Master Server disconnesso (WS Offline): clicca per riconnettere.",
+            askTitleStop: "Interrompi e ritorna in Standby",
+            askTitleMuted: "Microfono disattivato: sblocca prima il pulsante MUTE per abilitare le richieste vocali.",
+            askTitleFriendly: "Fai una domanda senza dire la wake-word",
+            askTitleProtected: "Fai una domanda senza wake-word (verifica vocale ancora attiva)",
+            musicReopenTitle: "Apri Music Player A-X-L",
+            musicCloseTitle: "Ferma musica e chiudi player",
+            musicNoTrack: "Nessun brano",
+            musicUnknownTrack: "Brano sconosciuto",
+            musicSourceSonos: "Sorgente attiva: Sonos LAN (Spotify)",
+            musicSourceSpotify: "Sorgente attiva: Spotify Connect",
+            musicSourceOffline: "Sorgente disconnessa",
+            musicDeviceTitle: "Dispositivo Spotify Connect attivo",
+            musicDisconnected: "Disconnesso",
+            musicTrackOffline: "N/A — Disconnesso",
+            musicArtistOffline: "Master offline • Riconnessione...",
+            musicVolSupported: "Volume dispositivo",
+            musicVolUnsupported: "Volume remoto bloccato da questo dispositivo (es. smartphone/cuffie)",
+            musicTimeToggleTitle: "Clicca per alternare durata totale / tempo rimanente",
+            musicShuffleTitle: "Riproduzione casuale (Shuffle)",
+            musicPrevTitle: "Precedente (o riavvia se > 3s)",
+            musicPlayTitle: "Play / Pausa",
+            musicNextTitle: "Brano successivo",
+            musicLoopTitle: "Modalità Loop (Off / Playlist / Brano)",
+            userPresets: {
+                mute_btn_on: "[Pulsante Muto premuto]",
+                mute_btn_off: "[Pulsante Muto rilasciato]",
+                ambient_noise: "[Suono/Rumore ambientale]"
+            },
+            axlPresets: {
+                startup: () => "Pronto all'azione, capo. In ascolto sui sensori.",
+                mute_on: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore.`,
+                mute_off: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Microfono riattivato. Sono di nuovo in ascolto.`,
+                mute_status: () => "Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite il pulsante MIC).",
+                ws_reconnecting: () => "Tentativo di riconnessione WebSocket in corso...",
+                sec_locked_info: ({ mode }) => `Sicurezza bloccata su ${mode}. Solo l'Owner con verifica vocale può sbloccare il sistema.`,
+                sec_locked_denied: ({ mode }) => `Azione rifiutata: sicurezza bloccata su ${mode}. Solo l'Owner tramite comando vocale può sbloccare.`,
+                sec_mode_activated: ({ mode }) => `Modalità ${mode} attivata e bloccata. Verifica biometrica vocale attiva.`
+            }
+        },
+        en: {
+            telemBtnTitle: "Open hardware telemetry selector",
+            telemHeader: "HARDWARE TELEMETRY:",
+            telemServer: "🖥️ Master Server",
+            telemSlave: "💻 Slave PC",
+            telemKiosk: "📱 Android Kiosk",
+            telemClose: "✕ Close Telemetry",
+            telemCloseTitle: "Close Telemetry",
+            telemKioskTitleActive: "View Android Kiosk device hardware telemetry",
+            telemKioskTitleDisabled: "Available only inside the Android Kiosk app (disabled on PC browser)",
+            miniTelemTitle: "Master Server: Live Status (Click to open full telemetry)",
+            wsOnlineTitle: "Status: Connected to Master Server via WebSocket",
+            wsConnectingTitle: "Status: Connecting to Master Server...",
+            wsOfflineTitle: "Status: Offline. Click to reconnect immediately",
+            modeHeaderUnlocked: "SET SECURITY (VOICE LOCK):",
+            modeHeaderLocked: "SECURITY STATUS (LOCK ACTIVE):",
+            modeFriendly: "FRIENDLY (Free Access)",
+            modeRestrict: "RESTRICT (Owner & Friends)",
+            modeParanoid: "PARANOID (Only Owner)",
+            modeLockMsg: (m) => `🔒 Security locked on ${m}. Only the Owner can unlock by voice.`,
+            modeBadgeTitleUnlocked: "Click to inspect or lock security to Restrict or Paranoid",
+            modeBadgeTitleLocked: (m) => `Security locked on ${m}. Click to inspect status. Unlock allowed by Owner via voice only.`,
+            modeOptTitleCurrentFriendly: "Current mode: FRIENDLY (Free Access)",
+            modeOptTitleSet: (m) => `Click to set and lock to ${m}`,
+            modeOptTitleActiveLocked: (m) => `ACTIVE mode: ${m} (Locked by biometric security)`,
+            modeOptTitleLockedOther: "Option locked: changes allowed only by Owner via voice",
+            settingsBtnTitle: "A-X-L Quick Tools & Controls",
+            settingsHeader: "A-X-L // TOOLS & CONTROLS:",
+            settingReload: "Reload UI",
+            settingIp: "Configure / Master IP Info",
+            settingIpPrompt: "Configure Master Server Host / IP Address:",
+            settingReconnect: "Reconnect WebSocket",
+            settingSubtitlesOn: "Transcription: ON",
+            settingSubtitlesOff: "Transcription: OFF",
+            settingCustomize: "Customize",
+            settingCustomizeTitle: "Open language and time format options",
+            customizeHeader: "CUSTOMIZE UI:",
+            settingLang: "Language: ENG",
+            settingLangTitle: "Click to switch to Italian (ITA)",
+            customizeTime24: "Time: 24H",
+            customizeTime12: "Time: AM/PM",
+            customizeTimeTitle: "Click to toggle 24H / AM-PM format",
+            settingKillKiosk: "Stop Kiosk & Mic",
+            killKioskTitleActive: "Stop the Kiosk app and immediately release the background microphone",
+            killKioskTitleDisabled: "Available only inside the Android Kiosk app (to stop microphone and process)",
+            fullscreenTitle: "Fullscreen",
+            micActive: "MIC: ACTIVE",
+            micMuted: "MIC: MUTE",
+            micUnlockHint: "(CLICK TO UNLOCK)",
+            micTitleOffline: "Master Server disconnected (WS Offline): click to reconnect.",
+            micTitleMuted: "Microphone muted. Click to re-enable voice listening.",
+            micTitleActive: "Mute microphone listening (Can only be unmuted by clicking here)",
+            askTitleOffline: "Master Server disconnected (WS Offline): click to reconnect.",
+            askTitleStop: "Abort and return to Standby",
+            askTitleMuted: "Microphone muted: unlock the MUTE button first to enable voice requests.",
+            askTitleFriendly: "Ask a question without saying the wake-word",
+            askTitleProtected: "Ask a question without wake-word (voice verification still active)",
+            musicReopenTitle: "Open A-X-L Music Player",
+            musicCloseTitle: "Pause music and close player",
+            musicNoTrack: "No track",
+            musicUnknownTrack: "Unknown track",
+            musicSourceSonos: "Active source: Sonos LAN (Spotify)",
+            musicSourceSpotify: "Active source: Spotify Connect",
+            musicSourceOffline: "Source disconnected",
+            musicDeviceTitle: "Active Spotify Connect device",
+            musicDisconnected: "Disconnected",
+            musicTrackOffline: "N/A — Disconnected",
+            musicArtistOffline: "Master offline • Reconnecting...",
+            musicVolSupported: "Device volume",
+            musicVolUnsupported: "Remote volume locked by this device (e.g. smartphone/headphones)",
+            musicTimeToggleTitle: "Click to toggle total duration / remaining time",
+            musicShuffleTitle: "Shuffle playback",
+            musicPrevTitle: "Previous (or restart if > 3s)",
+            musicPlayTitle: "Play / Pause",
+            musicNextTitle: "Next track",
+            musicLoopTitle: "Loop mode (Off / Playlist / Track)",
+            userPresets: {
+                mute_btn_on: "[Mute button pressed]",
+                mute_btn_off: "[Mute button released]",
+                ambient_noise: "[Ambient sound/noise]"
+            },
+            axlPresets: {
+                startup: () => "Ready for action, boss. Listening on sensors.",
+                mute_on: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Understood, going on mute. Remember you can only unmute me by pressing the button on the visor.`,
+                mute_off: ({ dogTag }) => `${dogTag ? dogTag + " " : ""}Microphone reactivated. I am listening again.`,
+                mute_status: () => "Mute mode active. Audio sensors disabled (unlock allowed only via the MIC button).",
+                ws_reconnecting: () => "Attempting WebSocket reconnection...",
+                sec_locked_info: ({ mode }) => `Security locked on ${mode}. Only the Owner can unlock the system via voice verification.`,
+                sec_locked_denied: ({ mode }) => `Action denied: security locked on ${mode}. Only the Owner can unlock via voice command.`,
+                sec_mode_activated: ({ mode }) => `${mode} mode activated and locked. Biometric voice verification active.`
+            }
+        }
+    };
+
+    function t(key) {
+        const pack = UI_STRINGS[uiLang] || UI_STRINGS.it;
+        return pack[key] !== undefined ? pack[key] : UI_STRINGS.it[key];
+    }
+
+    function setUserPresetTranscript(presetKey) {
+        lastUserPresetKey = presetKey;
+        const pack = UI_STRINGS[uiLang] || UI_STRINGS.it;
+        const text = (pack.userPresets && pack.userPresets[presetKey]) || "";
+        if (userTranscript && text) {
+            userTranscript.textContent = `"${text}"`;
+        }
+    }
+
+    function setAxlPresetReply(presetKey, params = {}) {
+        lastAxlPreset = { key: presetKey, params };
+        const pack = UI_STRINGS[uiLang] || UI_STRINGS.it;
+        const fn = pack.axlPresets && pack.axlPresets[presetKey];
+        if (typeof fn === "function" && axlReply) {
+            fitAxlReplyText(fn(params));
+        }
+    }
     let currentBubbleQuote = "";
     let currentBubbleCategory = "";
     let lastBubbleChangeTime = 0;
@@ -223,13 +477,23 @@
     // ==========================================================================
     function updateClock() {
         const now = new Date();
-        const hh = String(now.getHours()).padStart(2, "0");
+        const rawHours = now.getHours();
         const mm = String(now.getMinutes()).padStart(2, "0");
         const ss = String(now.getSeconds()).padStart(2, "0");
-        if (clockTime) clockTime.textContent = `${hh}:${mm}:${ss}`;
+        if (clockTime) {
+            if (timeFormat === "12h") {
+                const ampm = rawHours >= 12 ? "PM" : "AM";
+                const h12 = rawHours % 12 || 12;
+                clockTime.textContent = `${h12}:${mm}:${ss} ${ampm}`;
+            } else {
+                const hh = String(rawHours).padStart(2, "0");
+                clockTime.textContent = `${hh}:${mm}:${ss}`;
+            }
+        }
 
         const options = { weekday: "short", day: "2-digit", month: "short", year: "numeric" };
-        if (clockDate) clockDate.textContent = now.toLocaleDateString("it-IT", options).toUpperCase();
+        const locale = (uiLang === "en") ? "en-GB" : "it-IT";
+        if (clockDate) clockDate.textContent = now.toLocaleDateString(locale, options).replace(/,/g, "").toUpperCase();
     }
     setInterval(updateClock, 500);
     updateClock();
@@ -284,10 +548,15 @@
     const clientEnv = detectClientEnvironment();
     window.axlClient = clientEnv;
 
+    let assignedNodeTag = null;
+
     function updateBrandNodeTag(assignedTag) {
-        if (!brandNodeTag) return;
         if (assignedTag) {
-            brandNodeTag.textContent = assignedTag;
+            assignedNodeTag = assignedTag;
+        }
+        if (!brandNodeTag) return;
+        if (assignedNodeTag) {
+            brandNodeTag.textContent = assignedNodeTag;
             return;
         }
         const isKiosk = Boolean(
@@ -308,11 +577,11 @@
         if (isAndroidKiosk) {
             settingOptKillKiosk.disabled = false;
             settingOptKillKiosk.classList.remove("disabled-muted");
-            settingOptKillKiosk.title = "Arresta l'app Kiosk e rilascia subito il microfono in background";
+            settingOptKillKiosk.title = t("killKioskTitleActive");
         } else {
             settingOptKillKiosk.disabled = true;
             settingOptKillKiosk.classList.add("disabled-muted");
-            settingOptKillKiosk.title = "Disponibile solo all'interno dell'app Android Kiosk (per arrestare microfono e processo)";
+            settingOptKillKiosk.title = t("killKioskTitleDisabled");
         }
     }
 
@@ -327,11 +596,11 @@
             if (isKiosk) {
                 telemOptKiosk.disabled = false;
                 telemOptKiosk.classList.remove("disabled-muted");
-                telemOptKiosk.title = "Visualizza telemetria hardware del dispositivo Android Kiosk (A33)";
+                telemOptKiosk.title = t("telemKioskTitleActive");
             } else {
                 telemOptKiosk.disabled = true;
                 telemOptKiosk.classList.add("disabled-muted");
-                telemOptKiosk.title = "Disponibile solo all'interno dell'app Android Kiosk (disattivato da browser PC)";
+                telemOptKiosk.title = t("telemKioskTitleDisabled");
             }
         }
 
@@ -354,7 +623,34 @@
         });
     }
 
+    function closeCustomizeSubmenu() {
+        if (customizeSubmenu) {
+            customizeSubmenu.classList.remove("open");
+            customizeSubmenu.hidden = true;
+        }
+        if (settingOptCustomize) {
+            settingOptCustomize.classList.remove("open");
+            settingOptCustomize.setAttribute("aria-expanded", "false");
+        }
+    }
+
+    function toggleCustomizeSubmenu() {
+        if (!customizeSubmenu) return;
+        const isOpen = customizeSubmenu.classList.contains("open");
+        if (isOpen) {
+            closeCustomizeSubmenu();
+        } else {
+            customizeSubmenu.hidden = false;
+            customizeSubmenu.classList.add("open");
+            if (settingOptCustomize) {
+                settingOptCustomize.classList.add("open");
+                settingOptCustomize.setAttribute("aria-expanded", "true");
+            }
+        }
+    }
+
     function closeSettingsPopup() {
+        closeCustomizeSubmenu();
         if (settingsPopup) {
             settingsPopup.classList.remove("open");
             settingsPopup.hidden = true;
@@ -409,7 +705,7 @@
                 window.AXLKiosk.showIpConfig();
             } else {
                 const currentHost = window.location.host;
-                const newHost = prompt("Configura Host / Indirizzo IP del Master Server:", currentHost);
+                const newHost = prompt(t("settingIpPrompt"), currentHost);
                 if (newHost && newHost.trim() && newHost.trim() !== currentHost) {
                     window.location.href = `${window.location.protocol}//${newHost.trim()}/ui`;
                 }
@@ -424,19 +720,187 @@
             closeSettingsPopup();
             connectWebSocket();
             if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Tentativo di riconnessione WebSocket in corso...");
+                setAxlPresetReply("ws_reconnecting");
             }
         });
     }
 
-    if (settingOptLang) {
-        settingOptLang.addEventListener("click", (e) => {
+    let subtitlesHidden = (() => {
+        try {
+            return localStorage.getItem("axl_hide_subtitles") === "1";
+        } catch (_) {
+            return false;
+        }
+    })();
+
+    function applySubtitlesVisibility(hidden) {
+        subtitlesHidden = Boolean(hidden);
+        body.classList.toggle("subtitles-hidden", subtitlesHidden);
+        if (settingOptSubtitlesLabel) {
+            settingOptSubtitlesLabel.textContent = subtitlesHidden
+                ? t("settingSubtitlesOff")
+                : t("settingSubtitlesOn");
+        }
+        if (settingOptSubtitles) {
+            settingOptSubtitles.classList.toggle("active", subtitlesHidden);
+        }
+        if (body.classList.contains("music-active")) {
+            requestAnimationFrame(() => {
+                setMusicMarqueeText(musicTrackTitle, currentMusicData.track || t("musicUnknownTrack"));
+                setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+                setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
+            });
+        }
+    }
+
+    if (settingOptSubtitles) {
+        settingOptSubtitles.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
+            const nextHidden = !subtitlesHidden;
+            try {
+                localStorage.setItem("axl_hide_subtitles", nextHidden ? "1" : "0");
+            } catch (_) {}
+            applySubtitlesVisibility(nextHidden);
             closeSettingsPopup();
-            if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Lingua interfaccia: ENG (Default). Switch ITA/ENG attivo nelle prossime versioni.");
-            }
+        });
+    }
+
+    function updateSecurityBadgeTitle() {
+        if (!secModeBadge) return;
+        if (securityMode === "friendly") {
+            secModeBadge.title = t("modeBadgeTitleUnlocked");
+        } else {
+            secModeBadge.title = t("modeBadgeTitleLocked")(securityMode.toUpperCase());
+        }
+    }
+
+    function applyUiLanguage(nextLang, { persist = false, notifyServer = false } = {}) {
+        const normalized = (String(nextLang || "").toLowerCase().trim() === "en") ? "en" : "it";
+        uiLang = normalized;
+        document.documentElement.lang = uiLang;
+
+        if (persist) {
+            hasSavedLocalLang = true;
+            try {
+                localStorage.setItem("axl_ui_lang", uiLang);
+            } catch (_) {}
+        }
+
+        // 1. Telemetry dropdown
+        if (telemBtn) telemBtn.title = t("telemBtnTitle");
+        if (telemPopupHeader) telemPopupHeader.textContent = t("telemHeader");
+        if (telemOptServerLabel) telemOptServerLabel.textContent = t("telemServer");
+        if (telemOptSlaveLabel) telemOptSlaveLabel.textContent = t("telemSlave");
+        if (telemOptKioskLabel) telemOptKioskLabel.textContent = t("telemKiosk");
+        if (telemOptCloseLabel) telemOptCloseLabel.textContent = t("telemClose");
+        if (telemCloseBtn) telemCloseBtn.title = t("telemCloseTitle");
+        if (serverMiniTelem) serverMiniTelem.title = t("miniTelemTitle");
+
+        // 2. Settings dropdown & Fullscreen
+        if (settingsBtn) settingsBtn.title = t("settingsBtnTitle");
+        if (settingsPopupHeader) settingsPopupHeader.textContent = t("settingsHeader");
+        if (settingOptReloadLabel) settingOptReloadLabel.textContent = t("settingReload");
+        if (settingOptIpLabel) settingOptIpLabel.textContent = t("settingIp");
+        if (settingOptReconnectLabel) settingOptReconnectLabel.textContent = t("settingReconnect");
+        if (settingOptSubtitlesLabel) {
+            settingOptSubtitlesLabel.textContent = subtitlesHidden ? t("settingSubtitlesOff") : t("settingSubtitlesOn");
+        }
+        if (settingOptCustomizeLabel) settingOptCustomizeLabel.textContent = t("settingCustomize");
+        if (settingOptCustomize) settingOptCustomize.title = t("settingCustomizeTitle");
+        if (customizeSubmenuHeader) customizeSubmenuHeader.textContent = t("customizeHeader");
+        if (customizeOptLangLabel) customizeOptLangLabel.textContent = t("settingLang");
+        if (customizeOptLang) customizeOptLang.title = t("settingLangTitle");
+        if (customizeOptTimeLabel) {
+            customizeOptTimeLabel.textContent = (timeFormat === "12h") ? t("customizeTime12") : t("customizeTime24");
+        }
+        if (customizeOptTime) customizeOptTime.title = t("customizeTimeTitle");
+        if (settingOptKillKioskLabel) settingOptKillKioskLabel.textContent = t("settingKillKiosk");
+        if (fullscreenBtn) fullscreenBtn.title = t("fullscreenTitle");
+
+        // 3. Date, Kiosk tooltips, Security Mode, Mute/Ask buttons, Connection tooltip
+        updateClock();
+        updateKioskUI();
+        syncModePopupUI();
+        updateSecurityBadgeTitle();
+        updateMuteUI(isMuted, { preservePresetReply: true });
+        updateAskButton();
+
+        if (connStatus) {
+            if (connectionState === "online") connStatus.title = t("wsOnlineTitle");
+            else if (connectionState === "connecting") connStatus.title = t("wsConnectingTitle");
+            else connStatus.title = t("wsOfflineTitle");
+        }
+
+        // 4. Music player tooltips & empty/disconnected texts
+        if (musicReopenBadge) musicReopenBadge.title = t("musicReopenTitle");
+        if (musicCloseBtn) musicCloseBtn.title = t("musicCloseTitle");
+        if (musicDevicePill) musicDevicePill.title = t("musicDeviceTitle");
+        if (musicTimeTot) musicTimeTot.title = t("musicTimeToggleTitle");
+        if (musicBtnShuffle) musicBtnShuffle.title = t("musicShuffleTitle");
+        if (musicBtnPrev) musicBtnPrev.title = t("musicPrevTitle");
+        if (musicBtnPlay) musicBtnPlay.title = t("musicPlayTitle");
+        if (musicBtnNext) musicBtnNext.title = t("musicNextTitle");
+        if (musicBtnLoop) musicBtnLoop.title = t("musicLoopTitle");
+        if (!currentMusicData.track && musicTrackTitle) {
+            musicTrackTitle.textContent = t("musicNoTrack");
+        }
+
+        // 5. Re-render active UI preset transcript/reply if currently displayed
+        if (lastUserPresetKey) {
+            setUserPresetTranscript(lastUserPresetKey);
+        }
+        if (lastAxlPreset && currentState !== "SPEAKING") {
+            setAxlPresetReply(lastAxlPreset.key, lastAxlPreset.params);
+        }
+
+        if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "SET_UI_LANGUAGE", lang: uiLang }));
+        }
+    }
+
+    function applyTimeFormat(nextFormat, { persist = false, notifyServer = false } = {}) {
+        const normalized = (String(nextFormat || "").toLowerCase().trim() === "12h") ? "12h" : "24h";
+        timeFormat = normalized;
+        if (persist) {
+            try {
+                localStorage.setItem("axl_time_format", timeFormat);
+            } catch (_) {}
+        }
+        if (customizeOptTimeLabel) {
+            customizeOptTimeLabel.textContent = (timeFormat === "12h") ? t("customizeTime12") : t("customizeTime24");
+        }
+        if (customizeOptTime) customizeOptTime.title = t("customizeTimeTitle");
+        updateClock();
+
+        if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "SET_TIME_FORMAT", format: timeFormat }));
+        }
+    }
+
+    if (settingOptCustomize) {
+        settingOptCustomize.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleCustomizeSubmenu();
+        });
+    }
+
+    if (customizeOptLang) {
+        customizeOptLang.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const nextLang = (uiLang === "it") ? "en" : "it";
+            applyUiLanguage(nextLang, { persist: true, notifyServer: true });
+        });
+    }
+
+    if (customizeOptTime) {
+        customizeOptTime.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const nextFmt = (timeFormat === "24h") ? "12h" : "24h";
+            applyTimeFormat(nextFmt, { persist: true, notifyServer: true });
         });
     }
 
@@ -528,6 +992,8 @@
 
         ws.onclose = () => {
             wsDisconnectCount += 1;
+            assignedNodeTag = null;
+            updateBrandNodeTag();
             stopServerMiniTelemLoop();
             updateConnectionStatus("offline");
             scheduleReconnect();
@@ -541,6 +1007,7 @@
 
     function updateConnectionStatus(state) {
         if (!connStatus) return;
+        connectionState = state;
         isServerConnected = (state === "online");
         body.classList.toggle("server-offline", !isServerConnected);
         if (muteBtn) muteBtn.classList.toggle("server-offline", !isServerConnected);
@@ -549,16 +1016,16 @@
         if (state === "online") {
             connStatus.className = "brand-conn-line conn-online";
             if (connStatusText) connStatusText.textContent = "WS: ONLINE";
-            connStatus.title = "Stato: Connesso al Master Server via WebSocket";
+            connStatus.title = t("wsOnlineTitle");
         } else if (state === "connecting") {
             connStatus.className = "brand-conn-line conn-connecting";
             if (connStatusText) connStatusText.textContent = "WS: CONNECTING";
-            connStatus.title = "Stato: Connessione in corso al Master Server...";
+            connStatus.title = t("wsConnectingTitle");
         } else {
             stopServerMiniTelemLoop();
             connStatus.className = "brand-conn-line conn-offline";
             if (connStatusText) connStatusText.textContent = "WS: OFFLINE";
-            connStatus.title = "Stato: Offline. Clicca per riconnettere subito";
+            connStatus.title = t("wsOfflineTitle");
             renderServerMiniTelemetryOffline();
             if (isTelemetryActive) {
                 renderOfflineTelemetry(telemetryTarget);
@@ -566,7 +1033,7 @@
             handleMusicDisconnect();
         }
 
-        updateMuteUI(isMuted);
+        updateMuteUI(isMuted, { preservePresetReply: true });
     }
 
     function scheduleReconnect() {
@@ -604,6 +1071,12 @@
                         document.documentElement.classList.remove("client-kiosk", "client-mobile");
                         document.documentElement.classList.add("client-desktop");
                     }
+                }
+                if (msg.ui_language) {
+                    applyUiLanguage(msg.ui_language, { persist: true, notifyServer: false });
+                }
+                if (msg.time_format) {
+                    applyTimeFormat(msg.time_format, { persist: true, notifyServer: false });
                 }
                 if (msg.security_mode) updateSecurityMode(msg.security_mode);
                 if (msg.state) setVisorState(msg.state);
@@ -674,10 +1147,34 @@
                 updateBiometrics(msg);
                 break;
 
+            case "UI_LANGUAGE":
+                if (msg.lang) applyUiLanguage(msg.lang, { persist: true, notifyServer: false });
+                break;
+
+            case "TIME_FORMAT":
+                if (msg.format) applyTimeFormat(msg.format, { persist: true, notifyServer: false });
+                break;
+
             case "TRANSCRIPT":
                 resetInactivityTimer();
-                if (msg.user_text && userTranscript) userTranscript.textContent = `"${msg.user_text}"`;
-                if (msg.axl_text && axlReply) fitAxlReplyText(msg.axl_text);
+                if (msg.preset_key === "mute_on") {
+                    setUserPresetTranscript("mute_btn_on");
+                    setAxlPresetReply("mute_on", { dogTag: msg.dog_tag || "" });
+                } else if (msg.preset_key === "mute_off") {
+                    setUserPresetTranscript("mute_btn_off");
+                    setAxlPresetReply("mute_off", { dogTag: msg.dog_tag || "" });
+                } else if (msg.preset_key === "ambient_noise") {
+                    setUserPresetTranscript("ambient_noise");
+                } else {
+                    if (msg.user_text && userTranscript) {
+                        lastUserPresetKey = null;
+                        userTranscript.textContent = `"${msg.user_text}"`;
+                    }
+                    if (msg.axl_text && axlReply) {
+                        lastAxlPreset = null;
+                        fitAxlReplyText(msg.axl_text);
+                    }
+                }
                 break;
 
             case "SECURITY_MODE":
@@ -694,6 +1191,14 @@
                 // Background Spotify sync: do NOT reset inactivity timer unless track started playing freshly
                 if (msg.data) {
                     updateMusicPlayerUI(msg.data);
+                }
+                break;
+
+            case "MUSIC_LIKE_RESULT":
+                if (msg.ok) {
+                    console.info("[SPOTIFY LIKE]", msg.message || "Saved to Liked Songs");
+                } else {
+                    console.warn("[SPOTIFY LIKE]", msg.message || "Could not save track");
                 }
                 break;
 
@@ -812,6 +1317,8 @@
                 els.badge.textContent = "NODE: KIOSK // OFFLINE";
             } else if (isServerNode) {
                 els.badge.textContent = "NODE: MASTER // OFFLINE";
+            } else if (tgt === "slave" || tgt === "fedora") {
+                els.badge.textContent = "NODE: SLAVE // OFFLINE";
             } else {
                 els.badge.textContent = `NODE: [${tgt.toUpperCase()}] // OFFLINE`;
             }
@@ -822,9 +1329,12 @@
             // 1. Processor (CPU)
             if (els.cpuCardTitle) els.cpuCardTitle.textContent = "PROCESSOR (CPU)";
             if (els.cpuUsage) els.cpuUsage.textContent = "N/A";
-            if (els.cpuTemp) els.cpuTemp.textContent = "N/A";
+            if (els.cpuTemp) {
+                els.cpuTemp.textContent = "N/A";
+                els.cpuTemp.className = "telem-temp-badge";
+            }
             if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "SOC:";
-            if (els.cpuFreq) els.cpuFreq.textContent = "Exynos 1280";
+            if (els.cpuFreq) els.cpuFreq.textContent = "N/A";
             if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "STATUS:";
             if (els.cpuCores) els.cpuCores.textContent = "OFFLINE";
             if (els.cpuBar) {
@@ -845,7 +1355,10 @@
 
             // 3. Battery System
             if (els.gpuCardTitle) els.gpuCardTitle.textContent = "BATTERY SYSTEM";
-            if (els.gpuTemp) els.gpuTemp.textContent = "N/A";
+            if (els.gpuTemp) {
+                els.gpuTemp.textContent = "N/A";
+                els.gpuTemp.className = "telem-temp-badge";
+            }
             if (els.gpuList) {
                 els.gpuList.classList.remove("dual-gpu");
                 els.gpuList.innerHTML = `
@@ -884,7 +1397,10 @@
         if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "CLOCK:";
         if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "STATUS:";
         if (els.cpuUsage) els.cpuUsage.textContent = "N/A";
-        if (els.cpuTemp) els.cpuTemp.textContent = "N/A";
+        if (els.cpuTemp) {
+            els.cpuTemp.textContent = "N/A";
+            els.cpuTemp.className = "telem-temp-badge";
+        }
         if (els.cpuFreq) els.cpuFreq.textContent = "-- MHz";
         if (els.cpuCores) els.cpuCores.textContent = "OFFLINE";
         if (els.cpuBar) {
@@ -1025,6 +1541,21 @@
         return n || (type === "dedicated" ? "dGPU" : "iGPU");
     }
 
+    function applyTempBadgeClass(el, tempC) {
+        if (!el) return;
+        if (tempC === null || tempC === undefined || Number.isNaN(tempC)) {
+            el.className = "telem-temp-badge";
+            return;
+        }
+        if (tempC >= 80) {
+            el.className = "telem-temp-badge crit";
+        } else if (tempC >= 70) {
+            el.className = "telem-temp-badge warn";
+        } else {
+            el.className = "telem-temp-badge";
+        }
+    }
+
     function renderNodeTelemetry(isSec, data, nodeName) {
         if (!data || data.offline) {
             renderOfflineTelemetry(nodeName);
@@ -1043,7 +1574,7 @@
             if (els.title) els.title.textContent = "KIOSK TELEMETRY";
             if (els.badge) {
                 els.badge.className = "badge badge-telem-online";
-                els.badge.textContent = "NODE: KIOSK // GALAXY A33";
+                els.badge.textContent = "NODE: KIOSK // LIVE";
             }
             const battTemp = data.battery_temp || 30.0;
             const battPct = (data.battery_pct !== undefined && data.battery_pct >= 0) ? data.battery_pct : 88;
@@ -1052,9 +1583,12 @@
             if (els.cpuCardTitle) els.cpuCardTitle.textContent = "PROCESSOR (CPU)";
             const kioskCpu = (data.cpu_pct !== undefined) ? Math.round(data.cpu_pct) : Math.max(12, Math.min(65, Math.round(18 + (data.ram_used_pct ? data.ram_used_pct * 0.15 : 5))));
             if (els.cpuUsage) els.cpuUsage.textContent = `${kioskCpu}%`;
-            if (els.cpuTemp) els.cpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+            if (els.cpuTemp) {
+                els.cpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+                els.cpuTemp.className = "telem-temp-badge";
+            }
             if (els.cpuSub1Lbl) els.cpuSub1Lbl.textContent = "SOC:";
-            if (els.cpuFreq) els.cpuFreq.textContent = data.soc_name || "Exynos 1280";
+            if (els.cpuFreq) els.cpuFreq.textContent = data.soc_name || "ARM SoC";
             if (els.cpuSub2Lbl) els.cpuSub2Lbl.textContent = "CORES:";
             if (els.cpuCores) els.cpuCores.textContent = `${data.cpu_cores || 8} Cores`;
             if (els.cpuBar) {
@@ -1086,7 +1620,7 @@
                 els.gpuList.innerHTML = `
                     <div class="telem-gpu-item">
                         <div class="telem-gpu-top">
-                            <span class="telem-gpu-name">Li-Ion 5000 mAh</span>
+                            <span class="telem-gpu-name">Li-Ion Battery</span>
                             <span class="telem-gpu-badge">${chargeLabel} // ${battPct}%</span>
                         </div>
                         <div class="telem-meter-track">
@@ -1094,7 +1628,10 @@
                         </div>
                         <div class="telem-gpu-vram">STATUS: ${data.is_charging ? "CHARGING // FAST" : "ON BATTERY // NORMAL"}</div>
                     </div>`;
-                if (els.gpuTemp) els.gpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+                if (els.gpuTemp) {
+                    els.gpuTemp.textContent = `${battTemp.toFixed(1)}°C`;
+                    els.gpuTemp.className = "telem-temp-badge";
+                }
             }
 
             // 4. Card 4: WI-FI LINK (replaces COOLING FAN)
@@ -1118,7 +1655,13 @@
         }
         if (els.badge) {
             els.badge.className = "badge badge-telem-online";
-            els.badge.textContent = isServerNode ? "NODE: MASTER // LIVE" : `NODE: [${tgt.toUpperCase()}] // LIVE`;
+            if (isServerNode) {
+                els.badge.textContent = "NODE: MASTER // LIVE";
+            } else if (tgt === "slave" || tgt === "fedora") {
+                els.badge.textContent = "NODE: SLAVE // LIVE";
+            } else {
+                els.badge.textContent = `NODE: [${tgt.toUpperCase()}] // LIVE`;
+            }
         }
 
         // Restore standard PC / Server Node card titles and labels
@@ -1155,6 +1698,7 @@
         if (els.cpuTemp) {
             els.cpuTemp.textContent = (resolvedCpuTemp !== null && resolvedCpuTemp !== undefined)
                 ? `${Math.round(resolvedCpuTemp)}°C` : "44°C";
+            applyTempBadgeClass(els.cpuTemp, resolvedCpuTemp);
         }
         if (els.cpuFreq) {
             els.cpuFreq.textContent = cpu.freq_mhz ? `${Math.round(cpu.freq_mhz)} MHz` : "-- MHz";
@@ -1199,6 +1743,7 @@
                 if (els.gpuTemp) {
                     els.gpuTemp.textContent = (resolvedCpuTemp !== null && resolvedCpuTemp !== undefined)
                         ? `${Math.round(resolvedCpuTemp)}°C` : "44°C";
+                    applyTempBadgeClass(els.gpuTemp, resolvedCpuTemp);
                 }
             } else {
                 let html = "";
@@ -1277,6 +1822,7 @@
                 els.gpuList.innerHTML = html;
                 if (els.gpuTemp) {
                     els.gpuTemp.textContent = maxTemp !== null ? `${Math.round(maxTemp)}°C` : "45°C";
+                    applyTempBadgeClass(els.gpuTemp, maxTemp);
                 }
             }
         }
@@ -1375,6 +1921,13 @@
         }
 
         body.classList.toggle("telemetry-active", isTelemetryActive);
+        if (body.classList.contains("music-active")) {
+            requestAnimationFrame(() => {
+                setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+                setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+                setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
+            });
+        }
         body.classList.remove("telem-target-kiosk", "telem-target-slave", "telem-target-server");
         if (isTelemetryActive) {
             body.classList.add(`telem-target-${telemetryTarget}`);
@@ -1394,13 +1947,13 @@
         if (telemBtn) {
             telemBtn.classList.toggle("active", isTelemetryActive);
             if (!isTelemetryActive) {
-                telemBtn.textContent = "TELEM: OFF ▾";
+                if (telemBtnLabel) telemBtnLabel.textContent = "TELEM: OFF";
             } else {
                 let tgtLabel = telemetryTarget.toUpperCase();
                 if (telemetryTarget === "server" || telemetryTarget === "master") tgtLabel = "SERVER";
                 else if (telemetryTarget === "slave") tgtLabel = "SLAVE";
                 else if (telemetryTarget === "kiosk") tgtLabel = "KIOSK";
-                telemBtn.textContent = `TELEM: ${tgtLabel} ▾`;
+                if (telemBtnLabel) telemBtnLabel.textContent = `TELEM: ${tgtLabel}`;
             }
         }
 
@@ -1526,9 +2079,26 @@
         });
     }
 
+    if (serverMiniTelem) {
+        const openMasterTelemetryFromMini = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeTelemPopup();
+            closeSettingsPopup();
+            closeModePopup();
+            setTelemetryMode(true, "server", true);
+        };
+        serverMiniTelem.addEventListener("click", openMasterTelemetryFromMini);
+        serverMiniTelem.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                openMasterTelemetryFromMini(e);
+            }
+        });
+    }
+
     document.addEventListener("click", (e) => {
         if (telemPopup && telemPopup.classList.contains("open")) {
-            if (!telemPopup.contains(e.target) && e.target !== telemBtn) {
+            if (!telemPopup.contains(e.target) && (!telemBtn || !telemBtn.contains(e.target))) {
                 closeTelemPopup();
             }
         }
@@ -1547,6 +2117,14 @@
         }
     }
 
+    const HUD_BTN_ICONS = {
+        mic: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+        micOff: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+        ask: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>',
+        askOff: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+        stop: '<svg class="hud-action-svg" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+    };
+
     function updateAskButton() {
         if (!askBtn) return;
         askBtn.classList.remove("ask-friendly", "ask-restrict", "ask-paranoid", "ask-stop");
@@ -1556,9 +2134,9 @@
             askBtn.disabled = true;
             askBtn.classList.remove("listening", "ask-stop");
             askBtn.classList.add("server-offline");
-            if (askBtnIcon) askBtnIcon.textContent = "💬";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.ask;
             if (askBtnLabel) askBtnLabel.textContent = "ASK: OFFLINE";
-            askBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
+            askBtn.title = t("askTitleOffline");
             return;
         }
 
@@ -1569,9 +2147,9 @@
             askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted", "listening");
             askBtn.classList.add("ask-stop");
-            if (askBtnIcon) askBtnIcon.textContent = "⏹️";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.stop;
             if (askBtnLabel) askBtnLabel.textContent = "STOP";
-            askBtn.title = "Interrompi e ritorna in Standby";
+            askBtn.title = t("askTitleStop");
             return;
         }
 
@@ -1582,17 +2160,17 @@
         if (isMuted) {
             askBtn.disabled = true;
             askBtn.classList.add("disabled-muted");
-            if (askBtnIcon) askBtnIcon.textContent = "🔇";
-            if (askBtnLabel) askBtnLabel.textContent = "MIC MUTO";
-            askBtn.title = "Microfono disattivato: sblocca prima il pulsante MUTE per abilitare le richieste vocali.";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.askOff;
+            if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
+            askBtn.title = t("askTitleMuted");
         } else {
             askBtn.disabled = false;
             askBtn.classList.remove("disabled-muted");
-            if (askBtnIcon) askBtnIcon.textContent = "💬";
+            if (askBtnIcon) askBtnIcon.innerHTML = HUD_BTN_ICONS.ask;
             if (askBtnLabel) askBtnLabel.textContent = "ASK ME...";
             askBtn.title = (securityMode === "friendly"
-                ? "Fai una domanda senza dire la wake-word"
-                : "Fai una domanda senza wake-word (verifica vocale ancora attiva)");
+                ? t("askTitleFriendly")
+                : t("askTitleProtected"));
         }
     }
 
@@ -1665,22 +2243,25 @@
         const isFriendly = (securityMode === "friendly");
 
         if (modeHeader) {
-            modeHeader.textContent = isFriendly ? "IMPOSTA SICUREZZA (BLOCCO VOCALE):" : "STATO SICUREZZA (BLOCCO ATTIVO):";
+            modeHeader.textContent = isFriendly ? t("modeHeaderUnlocked") : t("modeHeaderLocked");
         }
 
         if (modeLockMsg) {
             modeLockMsg.style.display = isFriendly ? "none" : "block";
-            modeLockMsg.textContent = `🔒 Sicurezza bloccata su ${securityMode.toUpperCase()}. Solo l'Owner a voce può sbloccare.`;
+            modeLockMsg.textContent = t("modeLockMsg")(securityMode.toUpperCase());
         }
 
         const btnMap = [
-            { btn: modeOptFriendly, mode: "friendly" },
-            { btn: modeOptRestrict, mode: "restrict" },
-            { btn: modeOptParanoid, mode: "paranoid" }
+            { btn: modeOptFriendly, mode: "friendly", labelKey: "modeFriendly" },
+            { btn: modeOptRestrict, mode: "restrict", labelKey: "modeRestrict" },
+            { btn: modeOptParanoid, mode: "paranoid", labelKey: "modeParanoid" }
         ];
 
-        btnMap.forEach(({ btn, mode }) => {
+        btnMap.forEach(({ btn, mode, labelKey }) => {
             if (!btn) return;
+            const textSpan = btn.querySelector(".mode-opt-text");
+            if (textSpan) textSpan.textContent = t(labelKey);
+
             const isCurrent = (securityMode === mode);
             btn.classList.toggle("active-mode", isCurrent);
 
@@ -1689,9 +2270,9 @@
                 btn.disabled = false;
                 btn.classList.remove("mode-btn-locked", "active-locked");
                 if (isCurrent) {
-                    btn.title = "Modalità corrente: FRIENDLY (Accesso Libero)";
+                    btn.title = t("modeOptTitleCurrentFriendly");
                 } else {
-                    btn.title = `Clicca per impostare e bloccare su ${mode.toUpperCase()}`;
+                    btn.title = t("modeOptTitleSet")(mode.toUpperCase());
                 }
             } else {
                 // In restrict or paranoid mode, all options are grayed out (disabled/locked)
@@ -1699,9 +2280,9 @@
                 btn.classList.add("mode-btn-locked");
                 btn.classList.toggle("active-locked", isCurrent);
                 if (isCurrent) {
-                    btn.title = `Modalità ATTIVA: ${mode.toUpperCase()} (Bloccata da sicurezza biometrica)`;
+                    btn.title = t("modeOptTitleActiveLocked")(mode.toUpperCase());
                 } else {
-                    btn.title = "Opzione bloccata: modifica consentita solo all'Owner a voce";
+                    btn.title = t("modeOptTitleLockedOther");
                 }
             }
         });
@@ -1717,13 +2298,12 @@
 
         if (securityMode === "friendly") {
             secModeBadge.className = "badge badge-friendly mode-unlocked";
-            secModeBadge.textContent = "MODE: FRIENDLY ▾";
-            secModeBadge.title = "Clicca per visualizzare o bloccare la sicurezza su Restrict o Paranoid";
+            if (secModeLabel) secModeLabel.textContent = "MODE: FRIENDLY";
         } else {
             secModeBadge.className = `badge badge-${securityMode} mode-locked`;
-            secModeBadge.textContent = `🔒 MODE: ${securityMode.toUpperCase()} ▾`;
-            secModeBadge.title = `Sicurezza ${securityMode.toUpperCase()} bloccata. Clicca per visualizzare lo stato. Sblocco possibile solo dall'Owner a voce.`;
+            if (secModeLabel) secModeLabel.textContent = `🔒 MODE: ${securityMode.toUpperCase()}`;
         }
+        updateSecurityBadgeTitle();
     }
 
     if (secModeBadge) {
@@ -1744,7 +2324,7 @@
                     secModeBadge.classList.add("open");
 
                     if (securityMode !== "friendly" && axlReply) {
-                        fitAxlReplyText(`Sicurezza bloccata su ${securityMode.toUpperCase()}. Solo l'Owner con verifica vocale può sbloccare il sistema.`);
+                        setAxlPresetReply("sec_locked_info", { mode: securityMode.toUpperCase() });
                     }
                 }
             }
@@ -1758,7 +2338,7 @@
 
             if (securityMode !== "friendly") {
                 if (axlReply) {
-                    fitAxlReplyText(`Azione rifiutata: sicurezza bloccata su ${securityMode.toUpperCase()}. Solo l'Owner tramite comando vocale può sbloccare.`);
+                    setAxlPresetReply("sec_locked_denied", { mode: securityMode.toUpperCase() });
                 }
                 return;
             }
@@ -1773,7 +2353,7 @@
                     }));
                 }
                 if (axlReply) {
-                    fitAxlReplyText(`Modalità ${targetMode.toUpperCase()} attivata e bloccata. Verifica biometrica vocale attiva.`);
+                    setAxlPresetReply("sec_mode_activated", { mode: targetMode.toUpperCase() });
                 }
             } else if (targetMode === "friendly") {
                 closeModePopup();
@@ -1783,7 +2363,7 @@
 
     document.addEventListener("click", (e) => {
         if (modeSelectorPopup && modeSelectorPopup.classList.contains("open")) {
-            if (!modeSelectorPopup.contains(e.target) && e.target !== secModeBadge) {
+            if (!modeSelectorPopup.contains(e.target) && (!secModeBadge || !secModeBadge.contains(e.target))) {
                 closeModePopup();
             }
         }
@@ -1792,7 +2372,7 @@
     // ==========================================================================
     // 8. TACTICAL MUTE CONTROLLER (Physical / UI Button Unlock Requirement)
     // ==========================================================================
-    function updateMuteUI(muted) {
+    function updateMuteUI(muted, { preservePresetReply = false } = {}) {
         isMuted = !!muted;
         updateAskButton();
         if (!muteBtn) return;
@@ -1800,9 +2380,9 @@
         if (!isServerConnected) {
             muteBtn.classList.add("server-offline");
             muteBtn.classList.remove("muted");
-            if (muteBtnIcon) muteBtnIcon.textContent = isMuted ? "🔇" : "🎙️";
-            if (muteBtnLabel) muteBtnLabel.textContent = isMuted ? "MIC: MUTO" : "MIC: OFFLINE";
-            muteBtn.title = "Master Server disconnesso (WS Offline): clicca per riconnettere.";
+            if (muteBtnIcon) muteBtnIcon.innerHTML = isMuted ? HUD_BTN_ICONS.micOff : HUD_BTN_ICONS.mic;
+            if (muteBtnLabel) muteBtnLabel.textContent = isMuted ? t("micMuted") : "MIC: OFFLINE";
+            muteBtn.title = t("micTitleOffline");
             updateSpeechBubble();
             return;
         }
@@ -1810,16 +2390,16 @@
         muteBtn.classList.remove("server-offline");
         muteBtn.classList.toggle("muted", isMuted);
         if (isMuted) {
-            if (muteBtnIcon) muteBtnIcon.textContent = "🔇";
-            if (muteBtnLabel) muteBtnLabel.textContent = "MIC: MUTO (CLICCA PER SBLOCCARE)";
-            muteBtn.title = "Microfono disattivato. Clicca per riattivare l'ascolto vocale.";
-            if (axlReply && currentState !== "SPEAKING") {
-                fitAxlReplyText("Modalità muto attiva. Sensori audio disattivati (sblocco consentito solo tramite questo pulsante).");
+            if (muteBtnIcon) muteBtnIcon.innerHTML = HUD_BTN_ICONS.micOff;
+            if (muteBtnLabel) muteBtnLabel.innerHTML = `${t("micMuted")} <span class="mute-sub-hint">${t("micUnlockHint")}</span>`;
+            muteBtn.title = t("micTitleMuted");
+            if (!preservePresetReply && axlReply && currentState !== "SPEAKING" && !(lastAxlPreset && lastAxlPreset.key === "mute_on")) {
+                setAxlPresetReply("mute_status");
             }
         } else {
-            if (muteBtnIcon) muteBtnIcon.textContent = "🎙️";
-            if (muteBtnLabel) muteBtnLabel.textContent = "MIC: ATTIVO";
-            muteBtn.title = "Disattiva ascolto microfono (Può essere riattivato solo cliccando qui)";
+            if (muteBtnIcon) muteBtnIcon.innerHTML = HUD_BTN_ICONS.mic;
+            if (muteBtnLabel) muteBtnLabel.textContent = t("micActive");
+            muteBtn.title = t("micTitleActive");
         }
         updateSpeechBubble();
     }
@@ -1837,7 +2417,8 @@
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({
                     type: "TOGGLE_MUTE",
-                    muted: newMuted
+                    muted: newMuted,
+                    lang: uiLang
                 }));
             }
         });
@@ -2346,13 +2927,17 @@
     const musicMiniLabel = document.getElementById("music-mini-label");
     const musicCloseBtn = document.getElementById("music-close-btn");
     const musicStatusPill = document.getElementById("music-status-pill");
+    const musicSourcePill = document.getElementById("music-source-pill");
     const musicStatusText = document.getElementById("music-status-text");
     const musicDevicePill = document.getElementById("music-device-pill");
+    const musicDeviceName = document.getElementById("music-device-name");
     const musicArtImg = document.getElementById("music-art-img");
     const musicArtFallback = document.getElementById("music-art-fallback");
     const musicTrackTitle = document.getElementById("music-track-title");
     const musicTrackArtist = document.getElementById("music-track-artist");
     const musicTrackAlbum = document.getElementById("music-track-album");
+    const musicMetaCol = document.getElementById("music-meta-col");
+    const musicLikeHeart = document.getElementById("music-like-heart");
     const musicSeekSlider = document.getElementById("music-seek-slider");
     const musicTimeCur = document.getElementById("music-time-cur");
     const musicTimeTot = document.getElementById("music-time-tot");
@@ -2402,12 +2987,50 @@
     let musicLocalSyncAt = performance.now();
     let isSeekingMusic = false;
     let isAdjustingMusicVol = false;
+    let musicShowRemainingTime = (() => {
+        try {
+            return localStorage.getItem("axl_music_show_remaining") === "1";
+        } catch (_) {
+            return false;
+        }
+    })();
+
+    let lastAppliedMusicThemeKey = "";
+
+    function applyMusicThemeColors(colors) {
+        if (!musicPanel) return;
+        const hasColors = Boolean(colors && colors.c1 && colors.c2 && colors.c1_rgb && colors.c2_rgb);
+        const key = hasColors ? `${colors.c1}|${colors.c2}` : "";
+        if (key === lastAppliedMusicThemeKey) return;
+        lastAppliedMusicThemeKey = key;
+
+        if (hasColors) {
+            musicPanel.style.setProperty("--music-c1", colors.c1);
+            musicPanel.style.setProperty("--music-c2", colors.c2);
+            musicPanel.style.setProperty("--music-c1-rgb", colors.c1_rgb);
+            musicPanel.style.setProperty("--music-c2-rgb", colors.c2_rgb);
+        } else {
+            musicPanel.style.removeProperty("--music-c1");
+            musicPanel.style.removeProperty("--music-c2");
+            musicPanel.style.removeProperty("--music-c1-rgb");
+            musicPanel.style.removeProperty("--music-c2-rgb");
+        }
+    }
 
     function formatMusicMs(ms) {
         const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
         const mins = Math.floor(totalSec / 60);
         const secs = totalSec % 60;
         return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+    }
+
+    function formatMusicTotalOrRemaining(curMs, durMs) {
+        const dur = Math.max(0, Number(durMs) || 0);
+        const cur = Math.max(0, Math.min(dur, Number(curMs) || 0));
+        if (musicShowRemainingTime) {
+            return `-${formatMusicMs(Math.max(0, dur - cur))}`;
+        }
+        return formatMusicMs(dur);
     }
 
     function updateMusicVolumeIcon(vol, supported = true) {
@@ -2420,7 +3043,7 @@
         if (isMutedOrOff) {
             musicVolIcon.style.color = supported ? "rgba(255, 90, 120, 0.88)" : "rgba(200, 224, 240, 0.45)";
         } else if (v >= 70) {
-            musicVolIcon.style.color = "#00f0ff";
+            musicVolIcon.style.color = "var(--music-c1, #00f0ff)";
         } else {
             musicVolIcon.style.color = "rgba(220, 240, 255, 0.88)";
         }
@@ -2478,7 +3101,7 @@
             musicSeekSlider.style.setProperty("--slider-pct", `${pct.toFixed(2)}%`);
         }
         if (musicTimeCur && !isSeekingMusic) musicTimeCur.textContent = formatMusicMs(cur);
-        if (musicTimeTot) musicTimeTot.textContent = formatMusicMs(dur);
+        if (musicTimeTot && !isSeekingMusic) musicTimeTot.textContent = formatMusicTotalOrRemaining(cur, dur);
     }
 
     function getEstimatedMusicProgressMs() {
@@ -2600,6 +3223,12 @@
         if (wasMusicActive !== showCard || prevPlaying !== isPlaying) {
             updateSpeechBubble();
         }
+        if (musicSourcePill) {
+            musicSourcePill.classList.remove("is-offline");
+            musicSourcePill.title = currentMusicData.source === "sonos_lan"
+                ? t("musicSourceSonos")
+                : t("musicSourceSpotify");
+        }
         if (musicStatusPill) {
             musicStatusPill.classList.remove("offline");
             musicStatusPill.classList.toggle("paused", !isPlaying);
@@ -2607,12 +3236,14 @@
         if (musicStatusText) {
             musicStatusText.textContent = isPlaying ? "LIVE" : "PAUSED";
         }
-        if (musicDevicePill) {
-            musicDevicePill.textContent = currentMusicData.device_name ? `🔊 ${currentMusicData.device_name}` : "🔊 Spotify";
+        if (musicDevicePill) musicDevicePill.classList.remove("offline");
+        if (musicDeviceName) {
+            musicDeviceName.textContent = currentMusicData.device_name || "Spotify";
         }
-        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, currentMusicData.track || t("musicUnknownTrack"));
         if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
-        if (musicTrackAlbum) musicTrackAlbum.textContent = currentMusicData.album || "";
+        if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
+        applyMusicThemeColors(currentMusicData.theme_colors || null);
 
         if (musicArtImg && musicArtFallback) {
             if (currentMusicData.album_art) {
@@ -2637,16 +3268,43 @@
             );
         }
 
+        const disallows = (currentMusicData.disallows && typeof currentMusicData.disallows === "object")
+            ? currentMusicData.disallows
+            : {};
+        const shuffleAllowed = !disallows.toggling_shuffle;
+        const repeatAllowed = !(disallows.toggling_repeat_context && disallows.toggling_repeat_track);
+
         if (musicBtnShuffle) {
-            musicBtnShuffle.classList.toggle("active", Boolean(currentMusicData.shuffle_state));
+            musicBtnShuffle.disabled = !shuffleAllowed;
+            musicBtnShuffle.classList.toggle("ctrl-disabled", !shuffleAllowed);
+            musicBtnShuffle.classList.toggle("active", shuffleAllowed && Boolean(currentMusicData.shuffle_state));
+            musicBtnShuffle.title = shuffleAllowed
+                ? "Riproduzione casuale (Shuffle)"
+                : "Riproduzione casuale non disponibile in questa modalità (es. DJ)";
         }
 
         const rep = (currentMusicData.repeat_state || "off").toLowerCase();
         if (musicBtnLoop) {
-            musicBtnLoop.classList.toggle("active", rep === "context" || rep === "track");
+            musicBtnLoop.disabled = !repeatAllowed;
+            musicBtnLoop.classList.toggle("ctrl-disabled", !repeatAllowed);
+            musicBtnLoop.classList.toggle("active", repeatAllowed && (rep === "context" || rep === "track"));
+            musicBtnLoop.title = repeatAllowed
+                ? "Modalità Loop (Off / Playlist / Brano)"
+                : "Loop non disponibile in questa modalità (es. DJ)";
         }
         if (musicLoopBadge) {
-            musicLoopBadge.hidden = rep !== "track";
+            musicLoopBadge.hidden = !repeatAllowed || rep !== "track";
+        }
+        if (musicBtnPrev) {
+            musicBtnPrev.disabled = false;
+            musicBtnPrev.classList.remove("ctrl-disabled");
+        }
+        if (musicBtnNext) {
+            musicBtnNext.disabled = false;
+            musicBtnNext.classList.remove("ctrl-disabled");
+        }
+        if (musicSeekSlider) {
+            musicSeekSlider.disabled = false;
         }
 
         const volSupported = TEMP_FORCE_SHOW_MUSIC_PREVIEW || (currentMusicData.supports_volume !== false);
@@ -2655,8 +3313,8 @@
             volRow.hidden = !volSupported;
             volRow.classList.toggle("vol-disabled", !volSupported);
             volRow.title = volSupported
-                ? "Volume dispositivo"
-                : "Volume remoto bloccato da questo dispositivo (es. smartphone/cuffie)";
+                ? t("musicVolSupported")
+                : t("musicVolUnsupported");
         }
         if (musicVolSlider) {
             musicVolSlider.disabled = !volSupported;
@@ -2680,15 +3338,20 @@
     function renderMusicOfflineUI() {
         if (!musicPanel || !currentMusicData.track) return;
         currentMusicData.playing = false;
+        if (musicSourcePill) {
+            musicSourcePill.classList.add("is-offline");
+            musicSourcePill.title = t("musicSourceOffline");
+        }
         if (musicStatusPill) {
             musicStatusPill.classList.remove("paused");
             musicStatusPill.classList.add("offline");
         }
         if (musicStatusText) musicStatusText.textContent = "OFFLINE";
-        if (musicDevicePill) musicDevicePill.textContent = "🔌 Disconnesso";
-        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, "N/A — Disconnesso");
-        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, "Master offline • Riconnessione...");
-        if (musicTrackAlbum) musicTrackAlbum.textContent = "N/A";
+        if (musicDevicePill) musicDevicePill.classList.add("offline");
+        if (musicDeviceName) musicDeviceName.textContent = t("musicDisconnected");
+        if (musicTrackTitle) setMusicMarqueeText(musicTrackTitle, t("musicTrackOffline"));
+        if (musicTrackArtist) setMusicMarqueeText(musicTrackArtist, t("musicArtistOffline"));
+        if (musicTrackAlbum) setMusicMarqueeText(musicTrackAlbum, "N/A");
         if (musicArtImg) musicArtImg.hidden = true;
         if (musicArtFallback) musicArtFallback.hidden = false;
         if (musicIconPath) musicIconPath.setAttribute("d", "M8 5v14l11-7z");
@@ -2704,11 +3367,13 @@
         }
         if (musicVolPct) musicVolPct.textContent = "N/A";
         updateMusicVolumeIcon(0, false);
+        applyMusicThemeColors(null);
         updateSpeechBubble();
     }
 
     function clearMusicPlayerUI() {
         musicMinimized = false;
+        applyMusicThemeColors(null);
         updateMusicPlayerUI({
             playing: false,
             track: "",
@@ -2756,6 +3421,13 @@
         }
     }
 
+    function triggerMusicLikeHeart() {
+        if (!musicLikeHeart) return;
+        musicLikeHeart.classList.remove("animate");
+        void musicLikeHeart.offsetWidth;
+        musicLikeHeart.classList.add("animate");
+    }
+
     function initMusicPlayerControls() {
         if (musicCloseBtn) {
             musicCloseBtn.addEventListener("click", () => {
@@ -2772,6 +3444,33 @@
                 sendMusicCommand({ action: "refresh" });
             });
         }
+        if (musicMetaCol) {
+            let lastTapMs = 0;
+            let lastLikeTriggerMs = 0;
+            const handleDoubleLike = () => {
+                const now = Date.now();
+                if (now - lastLikeTriggerMs < 450) return;
+                if (!currentMusicData.track_uri) return;
+                lastLikeTriggerMs = now;
+                triggerMusicLikeHeart();
+                sendMusicCommand({ action: "like", track_uri: currentMusicData.track_uri });
+            };
+            musicMetaCol.addEventListener("dblclick", (e) => {
+                e.preventDefault();
+                handleDoubleLike();
+            });
+            musicMetaCol.addEventListener("touchend", (e) => {
+                const now = Date.now();
+                if (now - lastTapMs > 40 && now - lastTapMs <= 340) {
+                    lastTapMs = 0;
+                    e.preventDefault();
+                    handleDoubleLike();
+                } else {
+                    lastTapMs = now;
+                }
+            }, { passive: false });
+        }
+
         if (musicBtnPlay) {
             musicBtnPlay.addEventListener("click", () => {
                 musicPausePendingUntil = 0;
@@ -2799,7 +3498,10 @@
         }
         if (musicBtnPrev) {
             musicBtnPrev.addEventListener("click", () => {
-                // Mirror Spotify app behavior: if > 3.5s into track, restart from 0:00; otherwise go to previous track
+                // Mirror Spotify app behavior: if > 3.5s into track OR previous track is disallowed (e.g. track 1 of playlist), restart from 0:00; otherwise go to previous track
+                const disallows = (currentMusicData.disallows && typeof currentMusicData.disallows === "object")
+                    ? currentMusicData.disallows
+                    : {};
                 const now = performance.now();
                 const delta = currentMusicData.playing ? Math.max(0, now - musicLocalSyncAt) : 0;
                 const estProgress = (Number(currentMusicData.progress_ms) || 0) + delta;
@@ -2807,7 +3509,7 @@
                 currentMusicData.progress_ms = 0;
                 musicLocalSyncAt = now;
                 renderMusicProgress(0, currentMusicData.duration_ms);
-                if (estProgress > 3500) {
+                if (disallows.skipping_prev || estProgress > 3500) {
                     sendMusicCommand({ action: "restart" });
                 } else {
                     sendMusicCommand({ action: "previous" });
@@ -2840,6 +3542,7 @@
                 const dur = Number(musicSeekSlider.max) || 1;
                 musicSeekSlider.style.setProperty("--slider-pct", `${Math.min(100, (val / dur) * 100).toFixed(2)}%`);
                 if (musicTimeCur) musicTimeCur.textContent = formatMusicMs(val);
+                if (musicTimeTot) musicTimeTot.textContent = formatMusicTotalOrRemaining(val, dur);
             });
             musicSeekSlider.addEventListener("change", () => {
                 const targetMs = Math.max(0, Math.floor(Number(musicSeekSlider.value) || 0));
@@ -2850,6 +3553,29 @@
                 sendMusicCommand({ action: "seek", position_ms: targetMs });
             });
         }
+        if (musicTimeTot) {
+            const toggleRemaining = () => {
+                musicShowRemainingTime = !musicShowRemainingTime;
+                try {
+                    localStorage.setItem("axl_music_show_remaining", musicShowRemainingTime ? "1" : "0");
+                } catch (_) {}
+                if (musicTimeTot.textContent !== "--:--") {
+                    const dur = Number(currentMusicData.duration_ms) || 0;
+                    const cur = isSeekingMusic && musicSeekSlider
+                        ? (Number(musicSeekSlider.value) || 0)
+                        : getEstimatedMusicProgressMs();
+                    musicTimeTot.textContent = formatMusicTotalOrRemaining(cur, dur);
+                }
+            };
+            musicTimeTot.addEventListener("click", toggleRemaining);
+            musicTimeTot.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleRemaining();
+                }
+            });
+        }
+
         if (musicVolSlider) {
             musicVolSlider.addEventListener("input", () => {
                 if (musicVolSlider.disabled) return;
@@ -2886,8 +3612,9 @@
 
         window.addEventListener("resize", () => {
             if (!body.classList.contains("music-active")) return;
-            setMusicMarqueeText(musicTrackTitle, currentMusicData.track || "Brano sconosciuto");
+            setMusicMarqueeText(musicTrackTitle, currentMusicData.track || t("musicUnknownTrack"));
             setMusicMarqueeText(musicTrackArtist, currentMusicData.artists || "Spotify Connect");
+            setMusicMarqueeText(musicTrackAlbum, currentMusicData.album || "");
         });
 
         // Smooth local progress bar interpolation between server polls using monotonic clock
@@ -2899,7 +3626,18 @@
         }, 250);
     }
 
+    // Clear sticky focus/hover halo after touch taps on Kiosk & mobile WebViews
+    document.addEventListener("pointerup", (e) => {
+        if (e.pointerType !== "touch" && !body.classList.contains("client-kiosk")) return;
+        const btn = e.target && e.target.closest ? e.target.closest("button") : null;
+        if (btn) {
+            setTimeout(() => btn.blur(), 0);
+        }
+    }, { passive: true });
+
     // Start everything
+    applySubtitlesVisibility(subtitlesHidden);
+    applyUiLanguage(uiLang);
     initMusicPlayerControls();
     connectWebSocket();
     initVideoAvatar();

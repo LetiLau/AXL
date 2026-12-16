@@ -5,8 +5,10 @@ playback routing, and lightweight local UPnP/SSDP Sonos room discovery on the LA
 """
 
 import base64
+import colorsys
 import difflib
 import html
+import io
 import json
 import logging
 import os
@@ -18,6 +20,7 @@ import threading
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -34,10 +37,111 @@ SPOTIFY_AUTH_URL = "https://accounts.spotify.com/authorize"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_API_BASE = "https://api.spotify.com/v1"
 
+
+def is_album_theme_enabled() -> bool:
+    """Returns True when dynamic album-art gradient theming is enabled via .env."""
+    return os.getenv("AXL_MUSIC_ALBUM_THEME", "true").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _normalize_hud_hsv(h: float, s: float, v: float) -> Tuple[float, float, float]:
+    """Adjusts a sampled HSV color so it pops cleanly on A-X-L's dark HUD."""
+    if s >= 0.14:
+        return h, max(0.48, min(0.92, s)), max(0.66, min(0.96, v))
+    # Monochrome / B&W cover: give a subtle cool silver/cyan tint
+    return 0.54, 0.22, max(0.70, min(0.92, v))
+
+
+def _hsv_to_rgb255(h: float, s: float, v: float) -> Tuple[int, int, int]:
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    return int(round(r * 255)), int(round(g * 255)), int(round(b * 255))
+
+
+@lru_cache(maxsize=64)
+def extract_album_theme_colors(image_url: str) -> Optional[Dict[str, str]]:
+    """
+    Downloads the small album-art thumbnail, extracts 2 contrasting vibrant colors,
+    and immediately frees the image bytes and Pillow objects from RAM.
+    Only the tiny 4-string result dict is cached (max 64 entries).
+    """
+    if not image_url:
+        return None
+    try:
+        from PIL import Image
+    except ImportError:
+        logger.warning("[MUSIC THEME] Pillow (PIL) is not installed in the active Python environment. Install it with: pip install Pillow")
+        return None
+
+    raw_bytes: Optional[bytes] = None
+    try:
+        resp = requests.get(image_url, timeout=3.0)
+        if resp.status_code != 200 or not resp.content:
+            resp.close()
+            return None
+        raw_bytes = resp.content
+        resp.close()
+        del resp
+
+        with io.BytesIO(raw_bytes) as buf:
+            with Image.open(buf) as img:
+                small = img.convert("RGB").resize((24, 24), Image.Resampling.BILINEAR)
+                quant = small.quantize(colors=8, method=Image.Quantize.MEDIANCUT)
+                palette = quant.getpalette() or []
+                color_counts = quant.getcolors() or []
+                small.close()
+                quant.close()
+        del raw_bytes
+        raw_bytes = None
+
+        candidates: List[Tuple[float, float, float, float]] = []
+        for count, idx in color_counts:
+            base = idx * 3
+            if base + 2 >= len(palette):
+                continue
+            r, g, b = palette[base], palette[base + 1], palette[base + 2]
+            h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+            if v < 0.18:
+                continue
+            score = float(count) * (0.25 + s * 1.4) * (0.35 + v)
+            candidates.append((score, h, s, v))
+
+        if not candidates:
+            return None
+
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        _, h1, s1, v1 = candidates[0]
+        nh1, ns1, nv1 = _normalize_hud_hsv(h1, s1, v1)
+
+        c2_hsv: Optional[Tuple[float, float, float]] = None
+        for _, h, s, v in candidates[1:]:
+            hue_dist = min(abs(h - h1), 1.0 - abs(h - h1))
+            if hue_dist >= 0.08:
+                c2_hsv = _normalize_hud_hsv(h, s, v)
+                break
+
+        if c2_hsv is None:
+            c2_hsv = ((nh1 + 0.09) % 1.0, min(0.95, ns1 * 1.05), max(0.55, nv1 * 0.80))
+
+        r1, g1, b1 = _hsv_to_rgb255(nh1, ns1, nv1)
+        r2, g2, b2 = _hsv_to_rgb255(*c2_hsv)
+        return {
+            "c1": f"#{r1:02x}{g1:02x}{b1:02x}",
+            "c2": f"#{r2:02x}{g2:02x}{b2:02x}",
+            "c1_rgb": f"{r1}, {g1}, {b1}",
+            "c2_rgb": f"{r2}, {g2}, {b2}",
+        }
+    except Exception as exc:
+        logger.debug(f"[MUSIC THEME] Album color extraction failed: {exc}")
+        return None
+    finally:
+        if raw_bytes is not None:
+            del raw_bytes
+
 SPOTIFY_SCOPES = " ".join([
     "user-read-playback-state",
     "user-modify-playback-state",
     "user-read-currently-playing",
+    "user-library-read",
+    "user-library-modify",
 ])
 
 # Common prepositions and filler words stripped when resolving a spoken target name
@@ -1454,9 +1558,12 @@ class SpotifyController:
         body: Optional[Dict[str, Any]] = None
         if item:
             if item.get("is_context"):
-                body = {"context_uri": item["uri"]}
+                if item.get("kind") == "album" or str(item.get("uri", "")).startswith("spotify:album:"):
+                    body = {"context_uri": item["uri"], "offset": {"position": 0}, "position_ms": 0}
+                else:
+                    body = {"context_uri": item["uri"]}
             else:
-                body = {"uris": [item["uri"]]}
+                body = {"uris": [item["uri"]], "position_ms": 0}
 
         logger.info(
             f"[Spotify Play] Target device_id={device_id} (active={is_active}) | "
@@ -2019,6 +2126,7 @@ class SpotifyController:
                 "artists": "",
                 "album": "",
                 "album_art": "",
+                "album_art_small": "",
                 "device_id": "",
                 "device_name": "",
                 "device_type": "",
@@ -2026,6 +2134,7 @@ class SpotifyController:
                 "duration_ms": 0,
                 "repeat_state": "off",
                 "shuffle_state": False,
+                "disallows": {},
                 "message": "No active Spotify playback at the moment.",
             }
         if resp.status_code != 200:
@@ -2036,7 +2145,10 @@ class SpotifyController:
         album = item.get("album") or {}
         images = album.get("images") or []
         album_art = images[0].get("url", "") if images else ""
+        album_art_small = images[-1].get("url", "") if images else ""
         device = data.get("device") or {}
+        actions_obj = data.get("actions") or {}
+        disallows = actions_obj.get("disallows") or {}
         artists = ", ".join(a.get("name", "") for a in item.get("artists", []))
         return {
             "playing": bool(data.get("is_playing")),
@@ -2045,6 +2157,7 @@ class SpotifyController:
             "artists": artists,
             "album": album.get("name", ""),
             "album_art": album_art,
+            "album_art_small": album_art_small,
             "device_id": device.get("id", ""),
             "device_name": device.get("name", ""),
             "device_type": device.get("type", ""),
@@ -2052,10 +2165,45 @@ class SpotifyController:
             "volume_percent": device.get("volume_percent"),
             "repeat_state": data.get("repeat_state", "off"),
             "shuffle_state": bool(data.get("shuffle_state", False)),
+            "disallows": disallows,
             "progress_ms": data.get("progress_ms", 0),
             "duration_ms": item.get("duration_ms", 0),
             "timestamp": int(time.time() * 1000),
         }
+
+    def is_album_theme_enabled(self) -> bool:
+        """Returns True when dynamic album-art gradient theming is enabled via .env."""
+        return is_album_theme_enabled()
+
+    def extract_album_theme_colors(self, image_url: str) -> Optional[Dict[str, str]]:
+        """Extracts 2 vibrant gradient colors from the given album-art URL."""
+        return extract_album_theme_colors(image_url)
+
+    def save_track_to_liked(self, track_uri_or_id: str) -> Dict[str, Any]:
+        """Saves a Spotify track to the user's Liked Songs ('Brani che ti piacciono')."""
+        raw = urllib.parse.unquote(str(track_uri_or_id or "").strip())
+        if not raw:
+            return {"ok": False, "message": "Nessun brano attivo da salvare."}
+        raw_clean = raw.split("?")[0].strip()
+        track_id = raw_clean.split(":")[-1] if ":" in raw_clean else raw_clean
+        if not re.fullmatch(r"[A-Za-z0-9]{10,40}", track_id):
+            return {"ok": False, "message": f"ID brano Spotify non valido: {raw}"}
+        track_uri = f"spotify:track:{track_id}"
+        try:
+            resp = self._api_request("PUT", "/me/library", params={"uris": track_uri})
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+        if resp.status_code in (200, 201, 204):
+            logger.info(f"[SPOTIFY LIKE] Saved track '{track_uri}' to Liked Songs.")
+            return {"ok": True, "track_id": track_id, "message": "Aggiunto ai brani che ti piacciono."}
+        if resp.status_code == 403:
+            logger.warning("[SPOTIFY LIKE] 403 Forbidden: token missing 'user-library-modify' scope or restricted. Re-auth via /spotify/login.")
+            return {
+                "ok": False,
+                "needs_reauth": True,
+                "message": "Permesso Spotify mancante (user-library-modify): riautorizza su /spotify/login.",
+            }
+        return {"ok": False, "message": f"Spotify API error ({resp.status_code}): {resp.text}"}
 
 
 # Singleton instance shared across commands, FastAPI endpoints, and admin console

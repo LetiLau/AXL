@@ -33,10 +33,10 @@ from brain_gemini import GeminiBrain
 from ring_buffer import AudioRingBuffer
 from speaker_verifier import SpeakerVerifier
 from spotify_controller import spotify_controller
-from tts_engine import PiperTTSEngine, detect_language
+from tts_engine import PiperTTSEngine, detect_language, get_default_language
 from stt_engine import STTBackendError, STTEngine
 from telemetry_utils import collect_system_telemetry
-from logging_utils import setup_logging
+from logging_utils import attach_file_logging_to_uvicorn, setup_logging
 from console_manager import ConsoleManager
 from commands import (
     detect_enrollment_intent,
@@ -56,8 +56,64 @@ from commands import (
 THRESHOLD_VAR = float(os.getenv("AXL_SPEAKER_THRESHOLD", "0.48"))  # Configurable via .env, calibrated with tools/calibrate_speaker.py
 WAKEWORD_THRESHOLD = float(os.getenv("AXL_WAKEWORD_THRESHOLD", "0.48"))  # Configurable via .env, prevents false positives
 
-setup_logging(level=logging.INFO)
+setup_logging(level=logging.INFO, log_dir=BASE_DIR / "logs")
 logger = logging.getLogger("AXL-Master")
+
+
+def _classify_ui_device(user_agent: str, is_kiosk: bool = False, is_kiosk_service: bool = False) -> str:
+    """Returns a concise human-readable device/browser label from User-Agent and Kiosk flags."""
+    if is_kiosk_service:
+        return "Kiosk Service"
+    if is_kiosk:
+        return "Android Kiosk"
+
+    ua_lower = (user_agent or "").lower()
+    if not ua_lower:
+        return "Browser"
+
+    if "firefox" in ua_lower:
+        browser = "Firefox"
+    elif "edg/" in ua_lower:
+        browser = "Edge"
+    elif "opr/" in ua_lower or "opera" in ua_lower:
+        browser = "Opera"
+    elif "chrome" in ua_lower:
+        browser = "Chrome"
+    elif "safari" in ua_lower:
+        browser = "Safari"
+    else:
+        browser = ""
+
+    if "ipad" in ua_lower:
+        device = "iPad"
+    elif (
+        "tablet" in ua_lower
+        or "sm-t" in ua_lower
+        or "sm-x" in ua_lower
+        or "lenovo tab" in ua_lower
+        or ("android" in ua_lower and "mobile" not in ua_lower)
+    ):
+        device = "Android Tablet"
+    elif "iphone" in ua_lower or "ipod" in ua_lower:
+        device = "iPhone"
+    elif "android" in ua_lower or "mobile" in ua_lower:
+        device = "Android Phone"
+    elif "windows" in ua_lower:
+        device = "PC (Windows)"
+    elif "macintosh" in ua_lower or "mac os x" in ua_lower:
+        device = "Mac"
+    elif "linux" in ua_lower or "x11" in ua_lower or "fedora" in ua_lower or "ubuntu" in ua_lower:
+        device = "PC (Linux)"
+    else:
+        device = "Browser"
+
+    if browser:
+        if device.endswith(")"):
+            return f"{device[:-1]} / {browser})"
+        if device == "Browser":
+            return browser
+        return f"{device} ({browser})"
+    return device
 
 THINKING_PHRASES_IT = [
     "*pant* Sto elaborando, dammi un secondo...",
@@ -83,10 +139,30 @@ def get_random_thinking_phrase(lang: str = "it") -> str:
     return random.choice(THINKING_PHRASES_IT)
 
 
+def get_default_ui_language() -> str:
+    """Returns the startup Web UI language ('it' or 'en') from AXL_UI_LANGUAGE (falling back to AXL_DEFAULT_LANGUAGE)."""
+    raw = os.getenv("AXL_UI_LANGUAGE", "").strip().lower()
+    if raw in ("it", "ita"):
+        return "it"
+    if raw in ("en", "eng"):
+        return "en"
+    return get_default_language()
+
+
+def get_default_time_format() -> str:
+    """Returns the startup clock format ('24h' or '12h') from AXL_TIME_FORMAT."""
+    raw = os.getenv("AXL_TIME_FORMAT", "24h").strip().lower()
+    if raw in ("12h", "12", "ampm", "am/pm"):
+        return "12h"
+    return "24h"
+
+
 class StreamManager:
     """Manages audio streaming sessions, pipeline dispatching, and background task routing."""
 
     def __init__(self):
+        self.started_at_mono: float = time.monotonic()
+        self.started_at_wall: float = time.time()
         self.audio_buffer = AudioRingBuffer(capacity_seconds=10.0, sample_rate=16000)
         self.pipeline: Optional[AudioPipeline] = None
         self.verifier: Optional[SpeakerVerifier] = None
@@ -108,7 +184,9 @@ class StreamManager:
         self._active_brain_task: Optional[asyncio.Task] = None
         self._command_generation: int = 0
         self.telemetry_active: bool = False
-        self.telemetry_target: str = "fedora"
+        self.telemetry_target: str = "slave"
+        self.ui_language: str = get_default_ui_language()
+        self.time_format: str = get_default_time_format()
         self.last_kiosk_telemetry: Optional[dict] = None
         self._telemetry_task: Optional[asyncio.Task] = None
         self._server_heartbeat_task: Optional[asyncio.Task] = None
@@ -277,36 +355,36 @@ class StreamManager:
         return collect_system_telemetry(node_name="master_server")
 
     async def _telemetry_poll_loop(self):
-        """Background poller that periodically fetches metrics from slave daemon or local server and broadcasts to UI."""
-        logger.info("[TELEMETRY STREAM] Background poller loop started.")
+        """Background poller synchronized to each wall-clock second (:000ms) for real-time telemetry."""
+        logger.info("[TELEMETRY STREAM] Background poller loop started (1.0s wall-clock sync).")
         slave_url = os.environ.get("AXL_SLAVE_URL", "http://127.0.0.1:8001")
         try:
-            while self.telemetry_active:
-                if self.ui_clients:
-                    if self.telemetry_target in ("server", "master"):
-                        await self.broadcast_ui({
-                            "type": "TELEMETRY_UPDATE",
-                            "target": "server",
-                            "data": self._collect_local_telemetry(),
-                        })
-                    elif self.telemetry_target == "kiosk":
-                        if self.last_kiosk_telemetry:
-                            await self.broadcast_ui({
-                                "type": "TELEMETRY_UPDATE",
-                                "target": "kiosk",
-                                "data": self.last_kiosk_telemetry,
-                            })
+            async with httpx.AsyncClient(timeout=0.9) as client:
+                while self.telemetry_active:
+                    await asyncio.sleep(max(0.05, 1.0 - (time.time() % 1.0)))
+                    if not self.telemetry_active:
+                        break
+                    if self.ui_clients:
+                        if self.telemetry_target in ("server", "master"):
+                            # Already delivered at :000ms by _server_heartbeat_loop (avoids duplicate probing)
+                            continue
+                        elif self.telemetry_target == "kiosk":
+                            if self.last_kiosk_telemetry:
+                                await self.broadcast_ui({
+                                    "type": "TELEMETRY_UPDATE",
+                                    "target": "kiosk",
+                                    "data": self.last_kiosk_telemetry,
+                                })
+                            else:
+                                await self.broadcast_ui({
+                                    "type": "TELEMETRY_UPDATE",
+                                    "target": "kiosk",
+                                    "offline": True,
+                                    "error": "NO_KIOSK_FEED",
+                                    "data": None,
+                                })
                         else:
-                            await self.broadcast_ui({
-                                "type": "TELEMETRY_UPDATE",
-                                "target": "kiosk",
-                                "offline": True,
-                                "error": "NO_KIOSK_FEED",
-                                "data": None,
-                            })
-                    else:
-                        try:
-                            async with httpx.AsyncClient(timeout=1.5) as client:
+                            try:
                                 resp = await client.get(f"{slave_url}/telemetry")
                                 if resp.status_code == 200:
                                     await self.broadcast_ui({
@@ -322,25 +400,43 @@ class StreamManager:
                                         "error": f"HTTP {resp.status_code}",
                                         "data": None,
                                     })
-                        except Exception as e:
-                            await self.broadcast_ui({
-                                "type": "TELEMETRY_UPDATE",
-                                "target": self.telemetry_target,
-                                "offline": True,
-                                "error": str(e),
-                                "data": None,
-                            })
-                await asyncio.sleep(1.5)
+                            except Exception as e:
+                                await self.broadcast_ui({
+                                    "type": "TELEMETRY_UPDATE",
+                                    "target": self.telemetry_target,
+                                    "offline": True,
+                                    "error": str(e),
+                                    "data": None,
+                                })
         except asyncio.CancelledError:
             pass
         finally:
             logger.info("[TELEMETRY STREAM] Background poller loop terminated.")
 
+    @staticmethod
+    async def _check_internet_reachable(timeout: float = 1.5) -> bool:
+        """Lightweight TCP reachability check without HTTP overhead."""
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection("1.1.1.1", 443),
+                timeout=timeout,
+            )
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+            return True
+        except Exception:
+            return False
+
     async def _server_heartbeat_loop(self):
-        """Periodically broadcasts Master Server telemetry (every 1.0s) to feed the top mini-sparklines in UI."""
-        logger.info("[SERVER HEARTBEAT] Started Master Server background telemetry feed.")
+        """Broadcasts Master Server telemetry synchronized to each wall-clock second (:000ms) and cleans up offline fallback RAM when online."""
+        logger.info("[SERVER HEARTBEAT] Started Master Server background telemetry feed (1.0s wall-clock sync).")
+        last_net_check = 0.0
         try:
             while True:
+                await asyncio.sleep(max(0.05, 1.0 - (time.time() % 1.0)))
                 if self.ui_clients:
                     try:
                         server_data = self._collect_local_telemetry()
@@ -350,7 +446,12 @@ class StreamManager:
                         })
                     except Exception as ex:
                         logger.debug(f"[SERVER HEARTBEAT] Error broadcasting: {ex}")
-                await asyncio.sleep(1.0)
+                if self.tts and self.tts.has_loaded_offline_models():
+                    now_mono = time.monotonic()
+                    if (now_mono - last_net_check) >= 20.0:
+                        last_net_check = now_mono
+                        internet_ok = await self._check_internet_reachable()
+                        self.tts.maybe_cleanup_offline_models(internet_ok)
         except asyncio.CancelledError:
             pass
         finally:
@@ -375,11 +476,13 @@ class StreamManager:
                 or pb.get("playing") != prev.get("playing")
                 or pb.get("track_uri") != prev.get("track_uri")
                 or pb.get("track") != prev.get("track")
+                or pb.get("album_art") != prev.get("album_art")
                 or pb.get("device_name") != prev.get("device_name")
                 or pb.get("repeat_state") != prev.get("repeat_state")
                 or pb.get("shuffle_state") != prev.get("shuffle_state")
                 or pb.get("volume_percent") != prev.get("volume_percent")
                 or pb.get("supports_volume") != prev.get("supports_volume")
+                or pb.get("disallows") != prev.get("disallows")
             )
             # Detect external timeline jump/seek on another device or tighter periodic drift sync
             if not changed and pb.get("playing"):
@@ -389,6 +492,24 @@ class StreamManager:
                     changed = True
 
             if changed:
+                try:
+                    if spotify_controller.is_album_theme_enabled():
+                        art_src = pb.get("album_art_small") or pb.get("album_art") or ""
+                        prev_art = prev.get("album_art_small") or prev.get("album_art") or ""
+                        if art_src and art_src == prev_art and prev.get("theme_colors"):
+                            pb["theme_colors"] = prev["theme_colors"]
+                        elif art_src:
+                            pb["theme_colors"] = await asyncio.to_thread(
+                                spotify_controller.extract_album_theme_colors, art_src
+                            )
+                        else:
+                            pb["theme_colors"] = None
+                    else:
+                        pb["theme_colors"] = None
+                except Exception as theme_exc:
+                    logger.warning(f"[MUSIC THEME] Failed to extract album colors: {theme_exc}")
+                    pb["theme_colors"] = None
+
                 self.last_music_state = pb
                 if not pb.get("track") and self.music_player_visible:
                     self.music_player_visible = False
@@ -406,7 +527,7 @@ class StreamManager:
                         "data": pb,
                     })
         except Exception as exc:
-            logger.debug(f"[MUSIC SYNC] Snapshot fetch error: {exc}")
+            logger.warning(f"[MUSIC SYNC] Snapshot fetch error: {exc}")
 
     async def set_music_player_mode(self, visible: bool, pause_if_closing: bool = False):
         """Controls synchronized visibility of the music player card across all UI clients."""
@@ -448,7 +569,14 @@ class StreamManager:
         finally:
             logger.info("[MUSIC SYNC] Stopped background Spotify playback poller.")
 
-    async def register_ui(self, websocket: WebSocket, is_kiosk: bool = False, is_kiosk_service: bool = False):
+    async def register_ui(
+        self,
+        websocket: WebSocket,
+        is_kiosk: bool = False,
+        is_kiosk_service: bool = False,
+        device_label: str = "Browser",
+        user_agent: str = "",
+    ):
         """Registers a connected Web UI or Kiosk background service client and sends initial state sync."""
         await websocket.accept()
         self.ui_clients.add(websocket)
@@ -471,10 +599,12 @@ class StreamManager:
             "is_kiosk_service": is_kiosk_service,
             "node_num": node_num,
             "node_tag": node_tag,
+            "device_label": device_label,
+            "user_agent": user_agent,
         }
 
         logger.info(
-            f"UI client attached: [{node_tag}] (is_kiosk={is_kiosk}, service={is_kiosk_service}). "
+            f"UI client attached: [{node_tag}] ({device_label}, is_kiosk={is_kiosk}, service={is_kiosk_service}). "
             f"Active UI clients: {len(self.ui_clients)}"
         )
         sec_mode = self.verifier.security_mode if self.verifier else "friendly"
@@ -490,6 +620,8 @@ class StreamManager:
             "music_player_visible": self.music_player_visible,
             "node_tag": node_tag,
             "is_kiosk": is_kiosk,
+            "ui_language": self.ui_language,
+            "time_format": self.time_format,
         })
 
         # Send initial live Master Server telemetry frame for the top mini sparklines
@@ -591,13 +723,14 @@ class StreamManager:
         enabled = os.getenv("AXL_DUCK_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
         if not enabled or self._duck_state is not None:
             return
-        if not spotify_controller.is_configured() or not spotify_controller.is_authenticated():
-            return
         try:
             pb = self.last_music_state
             now_ms = int(time.time() * 1000)
             if not pb or (now_ms - int(pb.get("timestamp") or 0)) > 5000:
-                pb = await asyncio.to_thread(spotify_controller.get_current_playback)
+                if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+                    pb = await asyncio.to_thread(spotify_controller.get_current_playback)
+                if not pb or not pb.get("track"):
+                    pb = await asyncio.to_thread(spotify_controller.get_sonos_now_playing)
             if not self._should_duck_playback(pb):
                 return
             cur_vol = pb.get("volume_percent")
@@ -608,16 +741,24 @@ class StreamManager:
             if cur_vol <= duck_target:
                 return
             dev_name = pb.get("device_name") or ""
+            sonos_ip = pb.get("sonos_ip") if pb.get("source") == "sonos_lan" else None
             self._duck_state = {
                 "device_id": pb.get("device_id") or "",
                 "device_name": dev_name,
+                "sonos_ip": sonos_ip,
                 "original_volume": cur_vol,
                 "ducked_volume": duck_target,
             }
-            res = await asyncio.to_thread(
-                spotify_controller.control_playback, "set_volume", dev_name or None, duck_target
-            )
-            if res.get("ok"):
+            if sonos_ip:
+                ok_duck = await asyncio.to_thread(
+                    spotify_controller.control_sonos_upnp, sonos_ip, "set_volume", duck_target
+                )
+            else:
+                res = await asyncio.to_thread(
+                    spotify_controller.control_playback, "set_volume", dev_name or None, duck_target
+                )
+                ok_duck = bool(res.get("ok"))
+            if ok_duck:
                 logger.info(f"[AUTO-DUCK] Lowered '{dev_name}' volume {cur_vol}% -> {duck_target}% for voice.")
                 if self._duck_safety_task and not self._duck_safety_task.done():
                     self._duck_safety_task.cancel()
@@ -648,11 +789,18 @@ class StreamManager:
             return
         try:
             dev_name = state.get("device_name") or ""
+            sonos_ip = state.get("sonos_ip")
             orig_vol = int(state.get("original_volume", 50))
-            res = await asyncio.to_thread(
-                spotify_controller.control_playback, "set_volume", dev_name or None, orig_vol
-            )
-            if res.get("ok"):
+            if sonos_ip:
+                ok_rest = await asyncio.to_thread(
+                    spotify_controller.control_sonos_upnp, sonos_ip, "set_volume", orig_vol
+                )
+            else:
+                res = await asyncio.to_thread(
+                    spotify_controller.control_playback, "set_volume", dev_name or None, orig_vol
+                )
+                ok_rest = bool(res.get("ok"))
+            if ok_rest:
                 logger.info(f"[AUTO-DUCK] Restored '{dev_name}' volume -> {orig_vol}%.")
         except Exception as exc:
             logger.debug(f"[AUTO-DUCK] Restore failed: {exc}")
@@ -661,7 +809,7 @@ class StreamManager:
         """Dispatches an asynchronous state event to all connected Web UI clients."""
         if message.get("type") == "STATE_CHANGE":
             st = message.get("state")
-            if st == "LISTENING":
+            if st in ("LISTENING", "SPEAKING"):
                 asyncio.create_task(self.duck_music_for_voice())
             elif st == "IDLE":
                 asyncio.create_task(self.restore_music_ducking())
@@ -803,11 +951,12 @@ class StreamManager:
 
         if not transcript or not transcript.strip():
             logger.debug("[STT SILENCE] No audible speech detected in utterance.")
-            transcript = "[Suono/Rumore ambientale]"
+            transcript = "[Ambient sound/noise]" if self.ui_language == "en" else "[Suono/Rumore ambientale]"
             await self.broadcast_ui({
                 "type": "TRANSCRIPT",
                 "user_text": transcript,
                 "axl_text": "",
+                "preset_key": "ambient_noise",
             })
             await self.broadcast_ui({
                 "type": "STATE_CHANGE",
@@ -848,7 +997,7 @@ class StreamManager:
         my_gen = self._command_generation
 
         if lang is None:
-            lang = detect_language(transcript)
+            lang = detect_language(transcript, default_lang=self.ui_language)
 
         if sec_mode is None:
             sec_mode = self.verifier.security_mode if self.verifier else "friendly"
@@ -862,6 +1011,7 @@ class StreamManager:
             identity=identity,
             security_mode=sec_mode,
             similarity_score=sim_score,
+            time_format=self.time_format,
         )
 
         # Broadcast caller identity & authorization status to HUD dashboard
@@ -884,6 +1034,7 @@ class StreamManager:
                 security_mode=sec_mode,
                 similarity_score=sim_score,
                 lang=lang,
+                time_format=self.time_format,
             )
 
             if fast_path_result is not None:
@@ -904,6 +1055,7 @@ class StreamManager:
                     identity=identity,
                     security_mode=sec_mode,
                     lang=lang,
+                    time_format=self.time_format,
                 )
             )
 
@@ -934,7 +1086,6 @@ class StreamManager:
                     await self.broadcast_ui({
                         "type": "STATE_CHANGE",
                         "state": "THINKING",
-                        "label": "ELABORAZIONE COGNITIVA...",
                     })
 
             try:
@@ -1190,7 +1341,7 @@ class StreamManager:
                 await self.broadcast_ui({
                     "type": "STATE_CHANGE",
                     "state": "LISTENING",
-                    "label": f"ACQUISIZIONE VOCE // TAKE {take_idx}/3 (0%)",
+                    "label": f"VOICE CAPTURE // TAKE {take_idx}/3 (0%)",
                 })
 
                 # 4. Gather pure speech with Silero VAD
@@ -1236,7 +1387,7 @@ class StreamManager:
                                 await self.broadcast_ui({
                                     "type": "STATE_CHANGE",
                                     "state": "LISTENING",
-                                    "label": f"ACQUISIZIONE VOCE // TAKE {take_idx}/3 ({pct}%)",
+                                    "label": f"VOICE CAPTURE // TAKE {take_idx}/3 ({pct}%)",
                                 })
 
                 if self.stop_speech_requested:
@@ -1257,7 +1408,7 @@ class StreamManager:
                 await self.broadcast_ui({
                     "type": "STATE_CHANGE",
                     "state": "THINKING",
-                    "label": "ELABORAZIONE CENTROIDE BIOMETRICO...",
+                    "label": "COMPUTING BIOMETRIC CENTROID...",
                 })
 
                 embeddings = []
@@ -1325,6 +1476,7 @@ stream_manager = StreamManager()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    attach_file_logging_to_uvicorn()
     logger.info("Starting A-X-L Master Core...")
     stream_manager.initialize_pipeline()
     if stream_manager._server_heartbeat_task is None or stream_manager._server_heartbeat_task.done():
@@ -1433,7 +1585,6 @@ async def audio_websocket_endpoint(websocket: WebSocket):
                         await stream_manager.broadcast_ui({
                             "type": "STATE_CHANGE",
                             "state": "THINKING",
-                            "label": "ELABORAZIONE COGNITIVA...",
                         })
 
                         # Delegate execution asynchronously: WebSocket loop remains unblocked
@@ -1459,8 +1610,8 @@ async def audio_websocket_endpoint(websocket: WebSocket):
                                 "state": "IDLE",
                             })
 
-    except WebSocketDisconnect:
-        logger.info(f"Client disconnected cleanly: {client_host}")
+    except WebSocketDisconnect as exc:
+        logger.info(f"Audio client disconnected: {client_host} (code={exc.code}, reason={exc.reason or 'none'})")
     except Exception as exc:
         logger.error(f"Streaming error: {exc}", exc_info=True)
     finally:
@@ -1471,10 +1622,22 @@ async def audio_websocket_endpoint(websocket: WebSocket):
 async def ui_websocket_endpoint(websocket: WebSocket):
     """WebSocket endpoint serving real-time HUD telemetry, state transitions, and Kiosk intents."""
     client_param = websocket.query_params.get("client", "").lower().strip()
-    ua = websocket.headers.get("user-agent", "").lower()
-    is_kiosk_service = (client_param == "kiosk_service") or ("axl-kiosk-service" in ua)
+    ua_raw = websocket.headers.get("user-agent", "")
+    ua = ua_raw.lower()
+    is_kiosk_service = (
+        (client_param == "kiosk_service")
+        or ("axl-kiosk-service" in ua)
+        or (not client_param and ua.startswith("okhttp/"))
+    )
     is_kiosk = ("axl-kiosk" in ua) or (client_param == "kiosk") or is_kiosk_service
-    await stream_manager.register_ui(websocket, is_kiosk=is_kiosk, is_kiosk_service=is_kiosk_service)
+    device_label = _classify_ui_device(ua_raw, is_kiosk=is_kiosk, is_kiosk_service=is_kiosk_service)
+    await stream_manager.register_ui(
+        websocket,
+        is_kiosk=is_kiosk,
+        is_kiosk_service=is_kiosk_service,
+        device_label=device_label,
+        user_agent=ua_raw,
+    )
     try:
         while True:
             # Accept incoming control signals from UI (e.g. toggle telemetry, target switch)
@@ -1515,8 +1678,34 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                             "type": "SECURITY_MODE",
                             "mode": new_mode,
                         })
+                elif mtype == "SET_UI_LANGUAGE":
+                    new_lang = str(msg.get("lang", "")).lower().strip()
+                    if new_lang in ("it", "en"):
+                        stream_manager.ui_language = new_lang
+                        logger.info(f"[UI LANGUAGE] Active UI language set to '{new_lang.upper()}'.")
+                        if msg.get("broadcast", True):
+                            await stream_manager.broadcast_ui({
+                                "type": "UI_LANGUAGE",
+                                "lang": new_lang,
+                            })
+                elif mtype == "SET_TIME_FORMAT":
+                    raw_fmt = str(msg.get("format", "")).lower().strip()
+                    if raw_fmt in ("12h", "24h"):
+                        stream_manager.time_format = raw_fmt
+                        logger.info(f"[TIME FORMAT] Active clock format set to '{raw_fmt.upper()}'.")
+                        if msg.get("broadcast", True):
+                            await stream_manager.broadcast_ui({
+                                "type": "TIME_FORMAT",
+                                "format": raw_fmt,
+                            })
                 elif mtype == "TOGGLE_MUTE":
                     new_mute = bool(msg.get("muted", not stream_manager.is_muted))
+                    eff_lang = str(msg.get("lang") or stream_manager.ui_language or "it").lower().strip()
+                    if eff_lang in ("it", "en"):
+                        stream_manager.ui_language = eff_lang
+                    else:
+                        eff_lang = stream_manager.ui_language
+
                     stream_manager.is_muted = new_mute
                     if stream_manager.is_muted:
                         if stream_manager.pipeline:
@@ -1526,18 +1715,31 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                     await stream_manager.broadcast_ui({"type": "MUTE_STATE", "muted": stream_manager.is_muted})
 
                     # Silent confirmation for UI button click (UI transcript + log only, no TTS audio)
+                    sfx = get_random_dog_sound()
                     if stream_manager.is_muted:
-                        mute_reply = f"{get_random_dog_sound()} Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore."
-                        user_label = "[Pulsante Muto premuto]"
+                        if eff_lang == "en":
+                            mute_reply = f"{sfx} Understood, going on mute. Remember you can only unmute me by pressing the button on the visor."
+                            user_label = "[Mute button pressed]"
+                        else:
+                            mute_reply = f"{sfx} Ricevuto, vado in muto. Ricordati che puoi riattivarmi solo premendo il pulsante sul visore."
+                            user_label = "[Pulsante Muto premuto]"
+                        preset_key = "mute_on"
                     else:
-                        mute_reply = f"{get_random_dog_sound()} Microfono riattivato. Sono di nuovo in ascolto."
-                        user_label = "[Pulsante Muto rilasciato]"
+                        if eff_lang == "en":
+                            mute_reply = f"{sfx} Microphone reactivated. I am listening again."
+                            user_label = "[Mute button released]"
+                        else:
+                            mute_reply = f"{sfx} Microfono riattivato. Sono di nuovo in ascolto."
+                            user_label = "[Pulsante Muto rilasciato]"
+                        preset_key = "mute_off"
 
                     logger.info(f"[MUTE CONTROLLER] {mute_reply}")
                     await stream_manager.broadcast_ui({
                         "type": "TRANSCRIPT",
                         "user_text": user_label,
                         "axl_text": mute_reply,
+                        "preset_key": preset_key,
+                        "dog_tag": sfx,
                     })
                 elif mtype == "STOP_SPEECH":
                     logger.info("[STOP BUTTON] User requested immediate vocal/command abort.")
@@ -1585,6 +1787,22 @@ async def ui_websocket_endpoint(websocket: WebSocket):
                     sonos_ip = last_music.get("sonos_ip")
                     if action == "refresh":
                         await stream_manager.push_music_snapshot(force=True)
+                    elif action == "like":
+                        if spotify_controller.is_configured() and spotify_controller.is_authenticated():
+                            target_uri = str(msg.get("track_uri") or last_music.get("track_uri") or "").strip()
+                            res = await asyncio.to_thread(spotify_controller.save_track_to_liked, target_uri)
+                            logger.info(f"[UI MUSIC LIKE] ok={res.get('ok')} -> {res.get('message')}")
+                            try:
+                                await websocket.send_json({
+                                    "type": "MUSIC_LIKE_RESULT",
+                                    "ok": bool(res.get("ok")),
+                                    "needs_reauth": bool(res.get("needs_reauth")),
+                                    "message": res.get("message", ""),
+                                })
+                            except Exception:
+                                pass
+                        else:
+                            logger.warning("[UI MUSIC LIKE] Spotify not configured or not authenticated.")
                     elif last_music.get("source") == "sonos_lan" and sonos_ip:
                         if action == "toggle":
                             is_playing = bool(last_music.get("playing"))
@@ -1835,10 +2053,13 @@ def _ensure_port_free(port: int = 8000) -> None:
 if __name__ == "__main__":
     _ensure_port_free(8000)
     uvicorn.run(
-        "main:app",
+        app,
         host="0.0.0.0",
         port=8000,
         reload=False,
         workers=1,
+        ws_ping_interval=30.0,
+        ws_ping_timeout=30.0,
+        ws_per_message_deflate=False,
         timeout_graceful_shutdown=3,
     )

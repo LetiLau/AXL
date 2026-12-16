@@ -246,6 +246,12 @@ Usa questa scaletta passo-passo nella nuova chat per costruire il sistema modulo
       - Collegamento e gestione casse esterne Bluetooth o via jack AUX / auricolari (configurazione audio sink, prevenzione loopback acustico tra casse e microfono A33).
     * Integrazione Spotify & Smart Apps:
       - Supporto comandi vocali A-X-L per avvio playlist/brani Spotify (via Spotify Connect, Web API, o local daemon).
+    * **Espansione Multi-Sorgente Music Player (Analisi Fattibilità Futura):**
+      - **Musica Locale (Master ThinkPad &/o Galaxy A33 Kiosk) — Fattibilità ALTA (100%):** Riproduzione diretta di MP3/FLAC/OGG locali via `mpv`/`ffplay` su Master o streaming su Kiosk; zero dipendenze cloud/API, zero rate limit, funziona anche offline con estrazione metadati/copertine ID3.
+      - **YouTube Music — Fattibilità MEDIA-ALTA (Non Ufficiale):** Nessuna API REST pubblica ufficiale Google, ma integrabile tramite `ytmusicapi` (ricerca, playlist, libreria) + `yt-dlp` / `mpv` oppure bridge MPRIS sul PC.
+      - **Qobuz — Fattibilità MEDIA (Bridge Locale / Non Ufficiale):** Accesso API ufficiali chiuso a terze parti piccole; controllabile localmente su Sonos/UPnP (già supportato dal router LAN) oppure su PC Linux tramite MPRIS D-Bus (`playerctl`) / wrapper non ufficiali.
+      - **Apple Music — Fattibilità BASSA / LIMITATA:** MusicKit richiede Apple Developer Program a pagamento ($99/anno) e non offre un controllo remoto universale cross-device su Linux/speaker come Spotify Connect (gestibile solo localmente via MediaSession su Android o AppleScript/MPRIS su desktop).
+      - **Indicatore Sorgente UI (`#music-source-pill`):** Icona sorgente dedicata nel Music Player (attualmente Spotify) predisposta per cambiare dinamicamente icona in base al provider attivo (`source`).
 16. [ ] **Gestione A33**: volume, sveglie?, timer e relative ui se necessarie
 
 -------------------
@@ -319,8 +325,14 @@ Spotify integra nativamente il protocollo **Spotify Connect**, accessibile via s
 ---
 
 #### NOTE FUTURE & OTTIMIZZAZIONI POST-SVILUPPO
-- [ ] **Cambio Lingua UI dall'Ingranaggio Cyberpunk (Settings Dropdown):**
-  - Implementazione del selettore lingua (IT / EN) dal menu rapido a comparsa (#setting-opt-lang) con persistenza delle preferenze su localStorage / SharedPreferences Kiosk.
+- [x] **Cambio Lingua UI dall'Ingranaggio Cyberpunk (Settings Dropdown):**
+  - Implementato selettore lingua (`ITA` / `ENG`) dal menu rapido (`#setting-opt-lang`) con persistenza su `localStorage` e sincronizzazione WebSocket (`SET_UI_LANGUAGE` / `UI_LANGUAGE`) verso il Master Server e gli altri client UI.
+  - Traduzione dinamica di menu telemetria, data, menu `MODE` (`Accesso Libero` / `Free Access`, `Owner & Amici` / `Owner & Friends`, `Solo Owner` / `Only Owner`), impostazioni, tasto `MIC` (`ATTIVO`/`ACTIVE`, `MUTO`/`MUTE`), trascrizioni di sistema (`[Pulsante Muto premuto]` / `[Mute button pressed]`, `[Suono/Rumore ambientale]` / `[Ambient sound/noise]`) e risposte predefinite di A-X-L legate alle interazioni UI.
+  - Mantenuti rigorosamente in inglese gli elementi tattici HUD (`A-X-L TACTICAL AI`, `WS: ONLINE/OFFLINE`, `TELEM: OFF`, `MODE: ...`, `STANDBY // ...`, barra biometrica `SPEAKER ID` / `CONFIDENCE` / `SECURITY READY`, `ASK ME...`, `HEARD >`) e rimosse le etichette hardcoded `Fedora` / `A33` dalla UI.
+- [ ] **Supporto Multi-Slave Dinamico & Sotto-Menu a Tendina dei Nodi Connessi (`[TELEM: OFF ▾]` → `Slave PC ▸`):**
+  - Abilitare la gestione simultanea di più nodi Slave collegati al Master Server.
+  - Nel menu a tendina della telemetria, cliccando sulla voce `Slave PC` dovrà comparire a destra un sotto-menu a tendina (flyout) che elenca dinamicamente solo gli Slave attualmente disponibili e connessi, permettendo di scegliere quale monitorare.
+  - Questo riduce gli errori e le schermate `N/A` dovute alla selezione di nodi non presenti (poiché si possono cliccare solo gli slave disponibili); se invece uno slave già selezionato si disconnette in seguito, il pannello continuerà a mostrare il fallback `N/A` / `OFFLINE` come ora.
 - [ ] **Integrazioni Cloud APIs Native su Master Server (Google Calendar & Microsoft To Do):**
   - Autenticazione OAuth 2.0 (`credentials.json`) per leggere e sincronizzare gli eventi Google Calendar direttamente su cloud dal ThinkPad.
   - Integrazione API Microsoft Graph / Microsoft To Do (con cui l'app Promemoria nativa di Samsung si sincronizza su Samsung Cloud) per recuperare e aggiornare i promemoria direttamente tramite A-X-L.
@@ -482,7 +494,7 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
 
 ### Selettore Manuale Brain Mode (`AUTO` / `SMART` / `FAST`)
 - [ ] **Web UI (`index.html` / `app.js`):** aggiungere selettore a 3 modalità (`AUTO`, `SMART`, `FAST`) nel menu ⚙️ (o nell'header) sincronizzato via WebSocket tra tutti i client.
-- [ ] **Console Admin (`console_manager.py`):** aggiungere comando `/model auto | smart | fast` (o nome modello specifico) collegato a `GeminiBrain.set_model()`.
+- [x] **Console Admin (`console_manager.py`):** aggiunto comando `/brain` (`/model`) `auto | smart | fast | <model_id>` a runtime, più `/quota`, `/loglevel`, `/clients`, `/uptime` e `/pid`.
 - [ ] **Backend (`main.py` / `brain_gemini.py`):** gestire il messaggio WebSocket `SET_BRAIN_MODE` e inviare lo stato corrente `brain_mode` all'apertura della UI.
 
 ---
@@ -497,3 +509,43 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
   - Usare **Groq API (`whisper-large-v3-turbo`)** di default sulle macchine con poca RAM/CPU (es. ThinkPad 8 GB), evitando di caricare `faster-whisper` in memoria (0 MB RAM, wake-word `openWakeWord` sempre locale).
   - Prevedere una catena di **fallback** automatica (fallback immediato su Gemini multimodal già attivo se Groq fallisce o manca la chiave; eventuali ulteriori fallback da definire in seguito).
 - [ ] **Integrazione con il selettore Lingua UI (`IT` / `EN`):** collegare la lingua scelta nell'interfaccia come lingua di default del server (per guidare il `prompt` iniziale di Whisper/Groq e le risposte di fallback in caso di errore/ambiguità, pur lasciando il riconoscimento bilingue ITA/ENG).
+
+---
+
+### Integrazione Voce A-X-L → Antigravity Agent Bridge
+- [ ] **Input vocale per Antigravity:** usare A-X-L (voce/console) come interfaccia per inviare task e istruzioni operative ad Antigravity senza dover digitare o usare il microfono dell'app.
+- [ ] **Memoria dedicata & Trigger intenzionale (anti-falsi positivi):**
+  - Mantenere una memoria conversazionale separata e dedicata per i task Antigravity (isolata dalla normale chat di A-X-L).
+  - Attivare l'instradamento verso Antigravity **solo** quando l'utente esprime un intento d'azione esplicito (es. *"fai questo con Antigravity"*, *"chiedi ad Antigravity di..."*), evitando di attivarlo per domande informative (es. *"cos'è Antigravity?"*).
+- [ ] **Compatibilità multi-provider (`/brain` e `/quota`):** registrare Antigravity come provider aggiuntivo in `GeminiBrain` / router così `/brain` e `/quota` possano mostrarne stato, modalità e utilizzo insieme a Gemini.
+
+---
+
+### PRIORITÀ ALTA — FALLBACK GEMINI LIVE API (`EASY_OR_ACTION` / FAST LANE A RPD ILLIMITATI)
+- [ ] **AGGIUNGERE `GEMINI 4 LIVE` / `GEMINI 3 FLASH LIVE` COME FALLBACK EXTRA DELLA FAST LANE (`EASY_OR_ACTION`) QUANDO I MODELLI REST (`3.5-FLASH-LITE`, `3-FLASH`, ECC.) VANNO IN 429 O ESAURISCONO LA QUOTA GIORNALIERA:**
+  - **MODALITÀ SOLO TESTO (`RESPONSE_MODALITIES=["TEXT"]`):** USARE LA LIVE API VIA WEBSOCKET COME BACKEND COGNITIVO PURO, MANTENENDO INTATTI GROQ STT, BIOMETRIA CAM++, FAST-PATH LOCALE E TTS DI A-X-L (DIEGO/BRYCE + `*BARK*`/`*PANT*`/`*GROWL*`).
+  - **SUPPORTO TOOL & RPD ILLIMITATI:** COLLEGARE `REGISTERED_TOOLS` PER ESEGUIRE AZIONI (`EASY_OR_ACTION`: SPOTIFY, CALENDARIO, TIMER, COMANDI SLAVE, ECC.) SFRUTTANDO I LIMITI RPD ILLIMITATI (65K TPM) SENZA TOCCARE I MODELLI SMART/PRO PER RAGIONAMENTI COMPLESSI.
+
+
+---
+
+### A-X-L Setup & Dependency Manager (App Configurazione + Installer `uv`)
+- [ ] **Installer per OS con `uv` + `.python-version`:**
+  - Scarica automaticamente `uv` e la versione esatta di Python isolata in `.venv` (senza obbligare l'utente a installare Python a mano o toccare il Python di sistema).
+  - Su Linux rileva il package manager (`dnf` / `apt` / `pacman`) per `portaudio`; chiede interattivamente le API key obbligatorie e opzionali per generare `master_server/.env`.
+- [ ] **Piccola App / Config Manager riapribile in qualsiasi momento (Web UI locale o TUI):**
+  - Permette di cambiare al volo stack e preferenze senza modificare file a mano:
+    - **STT:** Groq Cloud (`whisper-large-v3-turbo`) ↔ Locale (`faster-whisper`) ↔ Gemini multimodal
+    - **TTS:** Edge-TTS (`Diego`) ↔ Offline locale (`Pocket TTS`, `Piper`, eventuale `Kokoro`)
+    - **Brain:** Gemini Cloud ↔ futuro LLM Locale (Ollama / `llama.cpp`)
+  - **Gestione automatica dipendenze & pulizia:** installa pacchetti/modelli necessari via `uv pip install` + `dowload_models.py`, e quando si disattiva un modulo **chiede conferma all'utente se disinstallare dipendenze e cancellare i pesi ONNX/GGUF non più usati** per liberare disco/RAM.
+  - **Piena coesistenza con CLI:** chi preferisce può comunque configurare `.env` e dipendenze manualmente da terminale.
+
+---
+
+### Supporto Modelli AI Locali (Ollama / OpenAI-Compatible Brain Provider)
+- [ ] **Provider Brain Locale per utenti con RAM/VRAM disponibile:**
+  - Introdurre un'interfaccia astratta `BrainProvider` (sfruttando la struttura multi-provider già presente in `brain_gemini.py` / `/brain`) e aggiungere un `LocalOpenAIProvider` compatibile con **Ollama** (`http://127.0.0.1:11434/v1`), **llama.cpp server**, **LM Studio** o **vLLM**.
+  - **Variabili `.env`:** `AXL_BRAIN_PROVIDER=gemini | local | auto`, `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` (es. `qwen2.5:7b-instruct`, `llama3.1:8b`, `gemma3:12b`).
+  - **Function Calling / Tool Bridge:** convertire i tool registrati in `commands.py` (`REGISTERED_TOOLS`) in JSON Schema OpenAI-style così anche il modello locale possa chiamare Spotify, timer, sveglie, meteo, task e comandi Slave (con fallback a risposta conversazionale pura per modelli piccoli senza tool-calling nativo).
+  - **Integrabile nel Setup Manager:** l'app di configurazione potrà rilevare RAM/GPU disponibili, proporre la taglia di modello locale adatta e scaricarlo/rimuoverlo su richiesta.

@@ -5,11 +5,16 @@ and leaves LogRecord attributes untouched so optional FileHandlers always receiv
 """
 
 import builtins
+from datetime import datetime
 import logging
+from logging.handlers import TimedRotatingFileHandler
+import os
+from pathlib import Path
 import re
+import shutil
 import sys
 import zlib
-from typing import Callable, Dict, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 _RESET = "\033[0m"
 _DIM = "\033[90m"
@@ -130,8 +135,32 @@ class _AnsiColorFormatter(logging.Formatter):
         return formatted
 
 
-def setup_logging(level: int = logging.INFO) -> None:
-    """Configures root logging with an ANSI-colored stream handler on TTYs."""
+_ACTIVE_FILE_HANDLER: Optional[logging.Handler] = None
+
+
+def _prune_old_sessions(log_dir: Path, keep_sessions: int) -> None:
+    """Keeps only the newest `keep_sessions` session directories in `log_dir`."""
+    session_dirs = [p for p in log_dir.glob("session_*") if p.is_dir()]
+    ordered = sorted(session_dirs, key=lambda p: p.stat().st_mtime, reverse=True)
+    for old_dir in ordered[keep_sessions:]:
+        shutil.rmtree(old_dir, ignore_errors=True)
+
+
+def _next_session_dir(log_dir: Path) -> Path:
+    """Creates and returns a unique timestamped directory for a new server session."""
+    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    candidate = log_dir / f"session_{stamp}"
+    idx = 1
+    while candidate.exists():
+        candidate = log_dir / f"session_{stamp}_{idx}"
+        idx += 1
+    candidate.mkdir(parents=True, exist_ok=True)
+    return candidate
+
+
+def setup_logging(level: int = logging.INFO, log_dir: Optional[Path] = None) -> None:
+    """Configures root logging with an ANSI-colored stream handler on TTYs and per-session folder daily rotating logs."""
+    global _ACTIVE_FILE_HANDLER
     stream = sys.stderr
     use_color = bool(getattr(stream, "isatty", lambda: False)())
 
@@ -139,12 +168,63 @@ def setup_logging(level: int = logging.INFO) -> None:
     handler.setFormatter(_AnsiColorFormatter(use_color=use_color))
 
     root = logging.getLogger()
+    env_dir = os.getenv("AXL_LOG_DIR", "").strip()
+    resolved_dir = Path(env_dir) if env_dir else log_dir
+
+    existing_file_handler = None
+    if resolved_dir is not None:
+        base_dir = Path(resolved_dir).resolve()
+        existing_file_handler = next(
+            (
+                h
+                for h in root.handlers
+                if isinstance(h, TimedRotatingFileHandler)
+                and Path(h.baseFilename).parent.parent.resolve() == base_dir
+            ),
+            None,
+        )
+
     root.setLevel(level)
     root.handlers.clear()
     root.addHandler(handler)
 
+    if resolved_dir is not None:
+        if existing_file_handler is not None:
+            _ACTIVE_FILE_HANDLER = existing_file_handler
+            root.addHandler(existing_file_handler)
+        else:
+            base_dir = Path(resolved_dir).resolve()
+            base_dir.mkdir(parents=True, exist_ok=True)
+            max_sessions = max(1, int(os.getenv("AXL_LOG_MAX_SESSIONS", "3")))
+            session_backup_days = max(0, int(os.getenv("AXL_LOG_SESSION_BACKUP_DAYS", "1")))
+            rotate_days = max(1, int(os.getenv("AXL_LOG_ROTATE_DAYS", "1")))
+            _prune_old_sessions(base_dir, max_sessions - 1)
+            session_dir = _next_session_dir(base_dir)
+            file_handler = TimedRotatingFileHandler(
+                filename=str(session_dir / "axl_master.log"),
+                when="midnight",
+                interval=rotate_days,
+                backupCount=session_backup_days,
+                encoding="utf-8",
+            )
+            file_handler.setFormatter(_AnsiColorFormatter(use_color=False))
+            _ACTIVE_FILE_HANDLER = file_handler
+            root.addHandler(file_handler)
+    else:
+        _ACTIVE_FILE_HANDLER = None
+
     for name in _NOISY_THIRD_PARTY_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def attach_file_logging_to_uvicorn() -> None:
+    """Attaches the active rotating file handler to Uvicorn loggers if configured."""
+    if _ACTIVE_FILE_HANDLER is None:
+        return
+    for logger_name in ("uvicorn.error", "uvicorn.access"):
+        uv_logger = logging.getLogger(logger_name)
+        if _ACTIVE_FILE_HANDLER not in uv_logger.handlers:
+            uv_logger.addHandler(_ACTIVE_FILE_HANDLER)
 
 
 _CONSOLE_PREFIX_COLORS: Tuple[Tuple[str, str], ...] = (
