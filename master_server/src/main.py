@@ -1046,7 +1046,31 @@ class StreamManager:
                 logger.info("[COMMAND ABORT] Processing aborted before brain query by user STOP.")
                 return ""
 
-            # 2. Tier-2 Cognitive Brain (Cloud Gemini via Text-Only Ingestion + Tool AFC)
+            # 2. Tier-2 Cognitive Brain (Cloud Gemini via Text-Only Ingestion + Tool AFC + Sentence Streaming)
+            use_streaming_tts = bool(self.tts and self.active_client and not self.stop_speech_requested)
+            sentence_queue: Optional[asyncio.Queue] = asyncio.Queue() if use_streaming_tts else None
+            streamed_sentences: List[str] = []
+            first_sentence_event = asyncio.Event()
+            speak_stream_task: Optional[asyncio.Task] = None
+
+            async def _on_brain_sentence(sentence: str):
+                if self.stop_speech_requested or my_gen != self._command_generation or sentence_queue is None:
+                    return
+                clean_s = ensure_dog_sound(sentence) if not streamed_sentences else sentence
+                streamed_sentences.append(clean_s)
+                first_sentence_event.set()
+                await self.broadcast_ui({
+                    "type": "TRANSCRIPT",
+                    "user_text": transcript,
+                    "axl_text": " ".join(streamed_sentences),
+                })
+                await sentence_queue.put(clean_s)
+
+            if use_streaming_tts and sentence_queue is not None:
+                speak_stream_task = asyncio.create_task(
+                    self.speak_sentence_queue(sentence_queue, lang=lang)
+                )
+
             self._active_brain_task = brain_task = asyncio.create_task(
                 self.brain.process_text_query(
                     user_text=transcript,
@@ -1056,14 +1080,22 @@ class StreamManager:
                     security_mode=sec_mode,
                     lang=lang,
                     time_format=self.time_format,
+                    on_sentence=_on_brain_sentence if use_streaming_tts else None,
                 )
             )
 
-            # Wait for Gemini response, emitting filler feedback if processing exceeds timeout (default 2.0s)
+            # Wait for first sentence or full response, emitting filler feedback if processing exceeds timeout (default 2.0s)
             thinking_timeout = float(os.getenv("AXL_THINKING_TIMEOUT", "2.0"))
-            done, _ = await asyncio.wait([brain_task], timeout=thinking_timeout)
+            first_sent_wait = asyncio.create_task(first_sentence_event.wait())
+            done, pending = await asyncio.wait(
+                [brain_task, first_sent_wait],
+                timeout=thinking_timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if not first_sent_wait.done():
+                first_sent_wait.cancel()
 
-            if not done and not self.stop_speech_requested and my_gen == self._command_generation:
+            if not done and not first_sentence_event.is_set() and not self.stop_speech_requested and my_gen == self._command_generation:
                 # Processing exceeds timeout: emit witty canine thinking phrase in subtitles & voice
                 thinking_phrase = get_random_thinking_phrase(lang=lang)
                 logger.info(
@@ -1082,7 +1114,7 @@ class StreamManager:
                     await self.speak_text(thinking_phrase, lang=lang, return_to_idle=False)
 
                 # If brain is still working after thinking phrase was spoken, maintain THINKING state on Visor
-                if not self.stop_speech_requested and my_gen == self._command_generation and not brain_task.done():
+                if not self.stop_speech_requested and my_gen == self._command_generation and not brain_task.done() and not first_sentence_event.is_set():
                     await self.broadcast_ui({
                         "type": "STATE_CHANGE",
                         "state": "THINKING",
@@ -1091,15 +1123,27 @@ class StreamManager:
             try:
                 result = await brain_task
             except asyncio.CancelledError:
+                if sentence_queue is not None:
+                    await sentence_queue.put(None)
+                if speak_stream_task is not None:
+                    speak_stream_task.cancel()
                 logger.info("[COGNITIVE CORE] Brain query cancelled.")
                 return ""
             finally:
                 if self._active_brain_task is brain_task:
                     self._active_brain_task = None
 
+            if sentence_queue is not None:
+                await sentence_queue.put(None)
+
             if self.stop_speech_requested or my_gen != self._command_generation:
+                if speak_stream_task is not None:
+                    await speak_stream_task
                 logger.info("[COMMAND ABORT] Stale/aborted brain result dropped.")
                 return ""
+
+            if speak_stream_task is not None and streamed_sentences:
+                await speak_stream_task
 
             vocal_reply = ensure_dog_sound(result.get("text_response", ""))
 
@@ -1199,21 +1243,120 @@ class StreamManager:
         )
 
         # 5. Neural Text-To-Speech Synthesis & Streaming via WebSocket
+        already_streamed = bool(precomputed_reply is None and fast_path_result is None and locals().get("streamed_sentences"))
         if (
             vocal_reply
+            and not already_streamed
             and not is_silent_mute_toggle
             and self.tts
             and self.active_client
             and not self.stop_speech_requested
         ):
             await self.speak_text(vocal_reply, lang=lang)
-        elif not self.stop_speech_requested and my_gen == self._command_generation:
+        elif not already_streamed and not self.stop_speech_requested and my_gen == self._command_generation:
             await self.broadcast_ui({
                 "type": "STATE_CHANGE",
                 "state": "IDLE",
             })
 
         return vocal_reply
+
+    async def speak_sentence_queue(self, queue: asyncio.Queue, lang: Optional[str] = None) -> bool:
+        """
+        Streams TTS audio sentence-by-sentence from an async queue while LLM generation
+        is still running, prefetching the next sentence's TTS concurrently.
+        """
+        first_item = await queue.get()
+        if first_item is None or not self.tts or not self.active_client or self.stop_speech_requested:
+            return False
+
+        # Wait if a thinking filler phrase is still finishing playback
+        while self.is_speaking and not self.stop_speech_requested:
+            await asyncio.sleep(0.05)
+
+        if self.stop_speech_requested or not self.active_client:
+            return False
+
+        self.is_speaking = True
+        await self.broadcast_ui({
+            "type": "STATE_CHANGE",
+            "state": "SPEAKING",
+            "label": "VOCAL TRANSMISSION // STREAMING PCM",
+        })
+
+        try:
+            chunk_size = 1280  # 40ms @ 16kHz 16-bit Mono
+            playback_start_time: Optional[float] = None
+            bytes_sent = 0
+
+            current_tts_task = asyncio.create_task(self.tts.synthesize_bytes(first_item, lang=lang))
+            next_sentence = await queue.get()
+
+            while True:
+                next_tts_task = (
+                    asyncio.create_task(self.tts.synthesize_bytes(next_sentence, lang=lang))
+                    if next_sentence is not None
+                    else None
+                )
+
+                pcm = await current_tts_task
+                if self.stop_speech_requested:
+                    if next_tts_task is not None:
+                        next_tts_task.cancel()
+                    return False
+
+                for idx in range(0, len(pcm), chunk_size):
+                    if self.stop_speech_requested or not self.active_client:
+                        if next_tts_task is not None:
+                            next_tts_task.cancel()
+                        return False
+                    chunk = pcm[idx:idx + chunk_size]
+                    if not chunk:
+                        continue
+                    if playback_start_time is None:
+                        playback_start_time = time.monotonic()
+                    await self.active_client.send_bytes(chunk)
+                    bytes_sent += len(chunk)
+
+                    elapsed = time.monotonic() - playback_start_time
+                    sent_audio_time = bytes_sent / 32000.0
+                    lead_time = sent_audio_time - elapsed
+                    if lead_time > 0.35:
+                        await asyncio.sleep(lead_time - 0.20)
+
+                if next_tts_task is None:
+                    break
+
+                current_tts_task = next_tts_task
+                next_sentence = await queue.get()
+
+            if bytes_sent == 0 or playback_start_time is None:
+                return False
+
+            total_duration_sec = bytes_sent / 32000.0
+            while not self.stop_speech_requested:
+                elapsed = time.monotonic() - playback_start_time
+                remaining = total_duration_sec - elapsed
+                if remaining <= 0:
+                    break
+                await asyncio.sleep(min(0.1, remaining))
+
+            if not self.stop_speech_requested:
+                logger.info(
+                    f"[TTS STREAM] Delivered streamed [{(lang or 'auto').upper()}] response ({total_duration_sec:.2f}s, {bytes_sent} bytes)."
+                )
+            return not self.stop_speech_requested
+        except Exception as exc:
+            logger.error(f"[TTS STREAM ERROR] Failed streaming sentence queue: {exc}")
+            return False
+        finally:
+            self.is_speaking = False
+            if not self.stop_speech_requested:
+                await asyncio.sleep(0.15)
+                await self.broadcast_ui({
+                    "type": "STATE_CHANGE",
+                    "state": "IDLE",
+                })
 
     async def speak_text(self, text: str, lang: Optional[str] = None, return_to_idle: bool = True) -> bool:
         """
