@@ -28,12 +28,12 @@ The header uses an explicit **3-column anti-collision CSS Grid** (`auto 1fr auto
   - `Master Server` (Local ThinkPad)
   - `Slave PC` (Remote Workstation)
   - `Android Kiosk` (enabled only inside the native Android Kiosk app)
-  - `Chiudi Telemetria`
+  - `Close Telemetry`
 - **Center:** Tactical clock physically pinned to the center column (`justify-self: center`) so side controls never overlap on narrow screens.
 - **Right:**
   - **One-Way Security Mode Selector (`MODE: FRIENDLY / RESTRICT / PARANOID ▾`):** In `FRIENDLY`, all 3 tiers are selectable. In `RESTRICT` or `PARANOID`, the menu opens with options locked (`🔒`) to prevent unauthorized manual downgrades—only the verified Owner voice (or Admin Console) can downgrade.
-  - **Cyberpunk Gear Menu (`#settings-btn`):** Quick actions for page reload, Master IP configuration (Kiosk), instant WebSocket reconnect, UI language toggle (`IT`/`EN`), and clean Kiosk exit (`exitKiosk()`).
-- **Live Master Mini-Sparklines (`#server-mini-telem`):** Compact `CPU`, `MEM`, `GPU` bars + CPU temperature (`XX°C`) positioned under the right header divider. Color-coded (cyan normal, amber ≥70%, pulsing red ≥85% or ≥82°C). Clicking it opens the full Server telemetry card; it auto-hides when the full Server card is already open.
+  - **Cyberpunk Gear Menu (`#settings-btn`):** Quick actions for page reload, Master IP configuration (Kiosk), instant WebSocket reconnect, UI language toggle (`IT`/`EN`),`show/unshow live transcript` , and clean Kiosk exit (`exitKiosk()`).
+- **Live Master Mini-Sparklines (`#server-mini-telem`):** Compact `CPU`, `MEM`, `GPU` bars + CPU temperature (`XX°C`) positioned under the right header divider. Color-coded (cyan normal, amber ≥70%, pulsing red ≥85% or ≥82°C). **Clicking it opens the full Server telemetry card**; it auto-hides when the full Server card is already open.
 
 ---
 
@@ -41,8 +41,8 @@ The header uses an explicit **3-column anti-collision CSS Grid** (`auto 1fr auto
 
 ### 3.1 Music Player Widget (One UI-Inspired)
 Positioned on the left of the central avatar (`order: 1` Music, `order: 2` Avatar, `order: 3` Telemetry):
-- **Dynamic Album-Art Gradient:** Extracts colors from the active track cover when `AXL_MUSIC_ALBUM_THEME=true`.
-- **Marquee & Time Toggle:** Smooth scrolling for long titles/artists/albums; tap the duration to toggle total vs. remaining time.
+- **Dynamic Album-Art Gradient:** Extracts colors from the active track cover when `AXL_MUSIC_ALBUM_THEME=true` in `.env`.
+- **Marquee & Time Toggle:** Smooth scrolling for long titles/artists/albums; **tap the duration to toggle total vs. remaining time**.
 - **Double-Tap Heart:** Double-tapping track metadata saves the current song to Spotify Liked Songs (`PUT /v1/me/library`).
 - **Disallowed State Awareness:** Previous, Next, Seek Bar, Loop, and Shuffle controls automatically reflect Spotify playback restrictions (grayed out/disabled when disallowed by the current context/tier).
 

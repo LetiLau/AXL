@@ -109,4 +109,4 @@ Whether you use the OS installer or manual `.env` setup, here are the API keys A
 
 This is a personal, non-commercial educational and tribute project built for fun. It is not affiliated with, endorsed by, or connected to Global Road Entertainment (*A.X.L.*), Marvel/Disney (*Tony Stark*), Spotify, Sonos, Samsung, or Microsoft. Third-party integrations such as `edge-tts` are optional and subject to their respective service terms; A-X-L includes 100% local offline TTS fallbacks (Pocket TTS and Piper ONNX).
 
-*(Project `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `CONTRIBUTING.md` will be added in an upcoming documentation pass.)*
+*(See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for model, library, and SFX attributions, and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines. A formal `LICENSE` file will be finalized in an upcoming update.)*

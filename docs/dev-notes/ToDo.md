@@ -525,3 +525,27 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
 - [ ] **AGGIUNGERE `GEMINI 4 LIVE` / `GEMINI 3 FLASH LIVE` COME FALLBACK EXTRA DELLA FAST LANE (`EASY_OR_ACTION`) QUANDO I MODELLI REST (`3.5-FLASH-LITE`, `3-FLASH`, ECC.) VANNO IN 429 O ESAURISCONO LA QUOTA GIORNALIERA:**
   - **MODALITÀ SOLO TESTO (`RESPONSE_MODALITIES=["TEXT"]`):** USARE LA LIVE API VIA WEBSOCKET COME BACKEND COGNITIVO PURO, MANTENENDO INTATTI GROQ STT, BIOMETRIA CAM++, FAST-PATH LOCALE E TTS DI A-X-L (DIEGO/BRYCE + `*BARK*`/`*PANT*`/`*GROWL*`).
   - **SUPPORTO TOOL & RPD ILLIMITATI:** COLLEGARE `REGISTERED_TOOLS` PER ESEGUIRE AZIONI (`EASY_OR_ACTION`: SPOTIFY, CALENDARIO, TIMER, COMANDI SLAVE, ECC.) SFRUTTANDO I LIMITI RPD ILLIMITATI (65K TPM) SENZA TOCCARE I MODELLI SMART/PRO PER RAGIONAMENTI COMPLESSI.
+
+
+---
+
+### A-X-L Setup & Dependency Manager (App Configurazione + Installer `uv`)
+- [ ] **Installer per OS con `uv` + `.python-version`:**
+  - Scarica automaticamente `uv` e la versione esatta di Python isolata in `.venv` (senza obbligare l'utente a installare Python a mano o toccare il Python di sistema).
+  - Su Linux rileva il package manager (`dnf` / `apt` / `pacman`) per `portaudio`; chiede interattivamente le API key obbligatorie e opzionali per generare `master_server/.env`.
+- [ ] **Piccola App / Config Manager riapribile in qualsiasi momento (Web UI locale o TUI):**
+  - Permette di cambiare al volo stack e preferenze senza modificare file a mano:
+    - **STT:** Groq Cloud (`whisper-large-v3-turbo`) ↔ Locale (`faster-whisper`) ↔ Gemini multimodal
+    - **TTS:** Edge-TTS (`Diego`) ↔ Offline locale (`Pocket TTS`, `Piper`, eventuale `Kokoro`)
+    - **Brain:** Gemini Cloud ↔ futuro LLM Locale (Ollama / `llama.cpp`)
+  - **Gestione automatica dipendenze & pulizia:** installa pacchetti/modelli necessari via `uv pip install` + `dowload_models.py`, e quando si disattiva un modulo **chiede conferma all'utente se disinstallare dipendenze e cancellare i pesi ONNX/GGUF non più usati** per liberare disco/RAM.
+  - **Piena coesistenza con CLI:** chi preferisce può comunque configurare `.env` e dipendenze manualmente da terminale.
+
+---
+
+### Supporto Modelli AI Locali (Ollama / OpenAI-Compatible Brain Provider)
+- [ ] **Provider Brain Locale per utenti con RAM/VRAM disponibile:**
+  - Introdurre un'interfaccia astratta `BrainProvider` (sfruttando la struttura multi-provider già presente in `brain_gemini.py` / `/brain`) e aggiungere un `LocalOpenAIProvider` compatibile con **Ollama** (`http://127.0.0.1:11434/v1`), **llama.cpp server**, **LM Studio** o **vLLM**.
+  - **Variabili `.env`:** `AXL_BRAIN_PROVIDER=gemini | local | auto`, `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` (es. `qwen2.5:7b-instruct`, `llama3.1:8b`, `gemma3:12b`).
+  - **Function Calling / Tool Bridge:** convertire i tool registrati in `commands.py` (`REGISTERED_TOOLS`) in JSON Schema OpenAI-style così anche il modello locale possa chiamare Spotify, timer, sveglie, meteo, task e comandi Slave (con fallback a risposta conversazionale pura per modelli piccoli senza tool-calling nativo).
+  - **Integrabile nel Setup Manager:** l'app di configurazione potrà rilevare RAM/GPU disponibili, proporre la taglia di modello locale adatta e scaricarlo/rimuoverlo su richiesta.

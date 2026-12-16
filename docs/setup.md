@@ -2,6 +2,10 @@
 
 This guide covers setting up the **Master Server**, **Slave Node**, **Android Kiosk**, and optional **Headless ThinkPad** optimizations.
 
+> [!TIP]
+> **Planned — A-X-L Setup & Dependency Manager (Re-openable Config App + `uv` Installer):**
+> A lightweight interactive configuration app (GUI / TUI backed by `uv` and a pinned `.python-version`) is planned so you can install A-X-L without manually installing Python **and reopen the app at any time** to switch system backends (e.g., `Groq + Gemini + Edge-TTS` ↔ `faster-whisper + Piper/Kokoro` ↔ local LLM). Changing a profile will automatically install the required dependencies/models and **prompt before removing unused packages or model weights** to keep disk and RAM clean. Manual CLI / `.env` configuration below will always remain supported.
+
 ---
 
 ## 1. System Prerequisites
