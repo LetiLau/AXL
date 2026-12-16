@@ -3,8 +3,12 @@
 This guide covers setting up the **Master Server**, **Slave Node**, **Android Kiosk**, and optional **Headless ThinkPad** optimizations.
 
 > [!TIP]
-> **Planned — A-X-L Setup & Dependency Manager (Re-openable Config App + `uv` Installer):**
-> A lightweight interactive configuration app (GUI / TUI backed by `uv` and a pinned `.python-version`) is planned so you can install A-X-L without manually installing Python **and reopen the app at any time** to switch system backends (e.g., `Groq + Gemini + Edge-TTS` ↔ `faster-whisper + Piper/Kokoro` ↔ local LLM). Changing a profile will automatically install the required dependencies/models and **prompt before removing unused packages or model weights** to keep disk and RAM clean. Manual CLI / `.env` configuration below will always remain supported.
+> **Planned — Unified A-X-L Setup & Dependency Manager (`rclone`-style Terminal Wizard + Optional GUI + `uv` Installer):**
+> A unified configuration manager (backed by `uv` and a pinned `.python-version`) is planned so you can install A-X-L without manually installing Python **and reopen it at any time** to switch backends (`Groq + Gemini + Edge-TTS` ↔ `faster-whisper + Piper/Kokoro` ↔ local LLM):
+> - **Guided Terminal Wizard (`rclone config`-style TUI):** Built for headless servers, ThinkPads without GNOME, and SSH sessions — offers quick presets as well as step-by-step custom module selection without losing any granularity.
+> - **Optional Local GUI / Web Config:** Shares the exact same configuration engine for desktop users.
+> - **Smart Dependency & Model Cleanup:** Automatically installs needed packages/weights and **prompts before removing unused dependencies or ONNX/GGUF files** to save disk and RAM.
+> - **Manual CLI / `.env` Always Supported:** Full manual control via the commands below remains available at all times.
 
 ---
 
@@ -70,17 +74,26 @@ This fetches:
 
 ---
 
-## API Keys Quick Guide
+## API Keys & Brain Providers Quick Guide
 
-If you use the **OS installer**, it will prompt you for these keys interactively. For a **custom/manual installation**, paste them into `master_server/.env`.
+If you use the **OS installer / setup app**, it will prompt you for these keys and write both `master_server/.env` (API key secrets) and `master_server/data/brain_config.json` (active provider, model choices, local endpoint, and `offline_only`). For a **custom/manual installation**, paste your API keys into `master_server/.env`.
 
-### 1. Gemini API Key — **Required**
-> [!NOTE]
-> **Gemini-Only (For Now):** Currently A-X-L's cognitive brain supports **Google Gemini only**. Support for additional LLM providers is planned for future updates.
+### 1. Cognitive Brain Provider (Choose One or More)
+A-X-L supports **four** interchangeable brain providers via `AXL_BRAIN_PROVIDER` (or `/brain provider <name>` at runtime):
 
-1. Open [Google AI Studio — API Keys](https://aistudio.google.com/apikey) and sign in with your Google account.
-2. Click **Create API key** and copy the generated key.
-3. Set `GEMINI_API_KEY=your_key_here` in `master_server/.env`.
+- **Google Gemini (`gemini`, default):**
+  1. Open [Google AI Studio — API Keys](https://aistudio.google.com/apikey) and create a key.
+  2. Set `GEMINI_API_KEY=your_key_here` in `master_server/.env`.
+- **OpenAI / ChatGPT (`openai`):**
+  1. Create an API key on the [OpenAI Platform](https://platform.openai.com/api-keys).
+  2. Set `OPENAI_API_KEY=sk-...` in `master_server/.env` (optional: `OPENAI_MODEL`, `OPENAI_SMART_MODEL`).
+- **Anthropic Claude (`claude`):**
+  1. Create an API key on the [Anthropic Console](https://console.anthropic.com/).
+  2. Set `ANTHROPIC_API_KEY=sk-ant-...` in `master_server/.env` (optional: `CLAUDE_MODEL`, `CLAUDE_SMART_MODEL`).
+- **Local Offline AI Models (`local` — Ollama, LM Studio, `llama.cpp`, vLLM):**
+  - **No API key required.** Runs on your local RAM/VRAM (or on a Slave PC's GPU over LAN).
+  - Set `LOCAL_LLM_BASE_URL=http://127.0.0.1:11434/v1` (or `http://<SLAVE_IP>:11434/v1`) and `LOCAL_LLM_MODEL=qwen2.5:7b-instruct` (or `llama3.1:8b`, `gemma3:12b`).
+  - Defaults to single-model mode to prevent RAM/VRAM swapping (`LOCAL_SMART_MODEL` is optional for high-VRAM machines).
 
 ### 2. Groq API Key — **Recommended (Optional)**
 Used by the default `AXL_STT_BACKEND=groq` (`whisper-large-v3-turbo`) for fast, accurate STT with **0 MB local Whisper RAM**.
@@ -108,16 +121,30 @@ cp master_server/.env.example master_server/.env
 
 `master_server/.env` is gitignored and must **never** be committed.
 
-### 3.1 Gemini & Cognitive Routing
+### 3.1 Multi-Provider Brain & Cognitive Routing
+Non-secret preferences (active provider, selected models, local URL, `offline_only`) are persisted in `master_server/data/brain_config.json`, while API keys stay in `master_server/.env`.
+
 | Variable | Default | Description |
 |---|---|---|
-| `GEMINI_API_KEY` | — | **Required.** Google AI Studio API key. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primary fast conversational model. |
+| `AXL_BRAIN_PROVIDER` | `gemini` | Active brain provider: `gemini`, `openai`, `claude`, or `local`. |
+| `GEMINI_API_KEY` | — | Google AI Studio API key (required when using `gemini`). |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primary Gemini fast conversational model. |
 | `GEMINI_THINKING_LEVEL` | *(unset)* | Optional thinking level (`minimal`, `low`, `medium`, `high`). |
-| `GEMINI_PRO_MODEL` | `gemini-4-hydrogen` | Deep reasoning / coding escalation model. |
-| `GEMINI_PRO_THINKING_LEVEL` | `medium` | Thinking level for escalated queries. |
+| `GEMINI_PRO_MODEL` | `gemini-4-hydrogen` | Gemini deep reasoning / coding escalation model. |
+| `GEMINI_PRO_THINKING_LEVEL` | `medium` | Thinking level for escalated Gemini queries. |
 | `GEMINI_AUTO_ROUTING` | `true` | Enables automatic local complexity escalation. |
+| `OPENAI_API_KEY` | — | OpenAI API key (required when using `openai`). |
+| `OPENAI_MODEL` / `OPENAI_SMART_MODEL` | `gpt-4o-mini` / `gpt-4o` | Fast / Smart OpenAI models. |
+| `ANTHROPIC_API_KEY` | — | Anthropic API key (required when using `claude`). |
+| `CLAUDE_MODEL` / `CLAUDE_SMART_MODEL` | `claude-haiku-4-5` / `claude-sonnet-4-5` | Fast / Smart Claude models. |
+| `LOCAL_LLM_BASE_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible local server URL (Master localhost or Slave LAN IP). |
+| `LOCAL_LLM_MODEL` | `qwen2.5:7b-instruct` | Primary local offline model ID. |
+| `LOCAL_SMART_MODEL` | *(empty)* | Optional second local smart model (leave empty to avoid RAM/VRAM swap). |
+| `AXL_OFFLINE_ONLY` | `false` | Strict air-gapped flag (disables online tools; see warning below). |
 | `AXL_DEFAULT_CITY` | *(empty)* | Fallback city for weather queries when none is spoken. |
+
+> [!WARNING]
+> **What `AXL_OFFLINE_ONLY=true` disables:** When strict offline-only mode is enabled, A-X-L disables `web_search`, `get_weather`, `get_air_quality`, and cloud Spotify playback. Local features (clock, timers, alarms, local `data/tasks.json` & `data/calendar.json`, hardware telemetry, security modes, mute, Slave PC commands, and local Sonos UPnP) continue working normally.
 
 ### 3.2 Security, UI & Detection Thresholds
 | Variable | Default | Description |

@@ -533,19 +533,26 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
 - [ ] **Installer per OS con `uv` + `.python-version`:**
   - Scarica automaticamente `uv` e la versione esatta di Python isolata in `.venv` (senza obbligare l'utente a installare Python a mano o toccare il Python di sistema).
   - Su Linux rileva il package manager (`dnf` / `apt` / `pacman`) per `portaudio`; chiede interattivamente le API key obbligatorie e opzionali per generare `master_server/.env`.
-- [ ] **Piccola App / Config Manager riapribile in qualsiasi momento (Web UI locale o TUI):**
-  - Permette di cambiare al volo stack e preferenze senza modificare file a mano:
+- [ ] **Setup & Config Manager unificato (Motore unico `setup_core` + Wizard Terminale `rclone`-style + GUI opzionale):**
+  - **Un solo motore, 3 interfacce** (nessuna perdita di personalizzazione):
+    1. **Wizard guidato da terminale (`rclone config`-style / TUI):** pensato per server headless, VM cloud, ThinkPad senza GNOME e sessioni SSH — offre sia **preset rapidi** (es. *ThinkPad Lightweight*, *Full Offline*, *Local LLM*) sia **configurazione personalizzata passo-passo** di ogni modulo e API key.
+    2. **Piccola App / Web Config locale (GUI):** espone la stessa identica logica per chi è su desktop.
+    3. **CLI manuale / `.env`:** sempre utilizzabile da power user o script automatizzati.
+  - Permette di cambiare al volo stack e preferenze riaprendolo in qualsiasi momento, scrivendo in modo trasparente sia `master_server/.env` (API key segrete) sia `master_server/data/brain_config.json` (provider attivo, modelli, URL locale, `offline_only`):
     - **STT:** Groq Cloud (`whisper-large-v3-turbo`) ↔ Locale (`faster-whisper`) ↔ Gemini multimodal
     - **TTS:** Edge-TTS (`Diego`) ↔ Offline locale (`Pocket TTS`, `Piper`, eventuale `Kokoro`)
-    - **Brain:** Gemini Cloud ↔ futuro LLM Locale (Ollama / `llama.cpp`)
+    - **Brain:** Google Gemini ↔ OpenAI (GPT) ↔ Anthropic Claude ↔ LLM Locale Offline (Ollama / LM Studio / `llama.cpp` / vLLM, rilevando automaticamente i modelli via `GET /v1/models` e supportando anche PC Slave in LAN)
+  - **Avviso esplicito `AXL_OFFLINE_ONLY`:** Se l'utente abilita la modalità solo offline dall'app/wizard, mostrare un avviso chiaro su cosa smette di funzionare (`web_search`, meteo, qualità dell'aria, Spotify cloud) rispetto a ciò che continua a funzionare localmente (orologio, timer, sveglie, task/calendario locali in `data/*.json`, telemetria, sicurezza, mute, comandi Slave, Sonos LAN).
   - **Gestione automatica dipendenze & pulizia:** installa pacchetti/modelli necessari via `uv pip install` + `dowload_models.py`, e quando si disattiva un modulo **chiede conferma all'utente se disinstallare dipendenze e cancellare i pesi ONNX/GGUF non più usati** per liberare disco/RAM.
-  - **Piena coesistenza con CLI:** chi preferisce può comunque configurare `.env` e dipendenze manualmente da terminale.
 
 ---
 
-### Supporto Modelli AI Locali (Ollama / OpenAI-Compatible Brain Provider)
-- [ ] **Provider Brain Locale per utenti con RAM/VRAM disponibile:**
-  - Introdurre un'interfaccia astratta `BrainProvider` (sfruttando la struttura multi-provider già presente in `brain_gemini.py` / `/brain`) e aggiungere un `LocalOpenAIProvider` compatibile con **Ollama** (`http://127.0.0.1:11434/v1`), **llama.cpp server**, **LM Studio** o **vLLM**.
-  - **Variabili `.env`:** `AXL_BRAIN_PROVIDER=gemini | local | auto`, `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` (es. `qwen2.5:7b-instruct`, `llama3.1:8b`, `gemma3:12b`).
-  - **Function Calling / Tool Bridge:** convertire i tool registrati in `commands.py` (`REGISTERED_TOOLS`) in JSON Schema OpenAI-style così anche il modello locale possa chiamare Spotify, timer, sveglie, meteo, task e comandi Slave (con fallback a risposta conversazionale pura per modelli piccoli senza tool-calling nativo).
-  - **Integrabile nel Setup Manager:** l'app di configurazione potrà rilevare RAM/GPU disponibili, proporre la taglia di modello locale adatta e scaricarlo/rimuoverlo su richiesta.
+### Architettura Multi-Provider & Modelli AI Locali (`master_server/src/brain/`)
+- [x] **Motore Brain Modulare (`AXLBrain`) per Cloud + Offline Locale:**
+  - Estratto il monolite `brain_gemini.py` nel pacchetto `master_server/src/brain/` (mantenendo `brain_gemini.py` come shim retrocompatibile):
+    - **Provider supportati:** `gemini` (`google-genai`), `openai` (GPT API via `httpx`), `claude` (Anthropic `/v1/messages` via `httpx`), e `local` (OpenAI-compatible `http://127.0.0.1:11434/v1` o IP Slave LAN per Ollama, LM Studio, `llama.cpp`, vLLM).
+    - **Prompt & Skill Modulari in Markdown (`brain/prompts/*.md` + `skills/*.md`):** caricati in RAM con selezione dinamica per risparmiare token, preservando lo streaming frase-per-frase (`on_sentence`) su tutti i provider.
+    - **Tool Schema Bridge (`tool_schema.py`):** conversione automatica di `commands.REGISTERED_TOOLS` in JSON Schema OpenAI e Anthropic, con fallback automatico senza tool se un modello locale piccolo non supporta il function calling.
+    - **Configurazione Persistente & Modalità Offline (`data/brain_config.json` + `AXL_OFFLINE_ONLY`):** switch a caldo da `/brain provider`, `/brain local-models`, `/brain local-url`, `/brain offline <on|off>`; `web_search` usa automaticamente DuckDuckGo/Google News RSS senza `GEMINI_API_KEY`.
+- [ ] **Switch Automatico Multi-Provider basato su Quota *(MOLTO FUTURO, opt-in)***:
+  - Disattivato di default: si attiva **solo** se l'utente lo abilita esplicitamente e ha configurato più di un provider (es. più API key o un endpoint locale). Se l'utente configura un solo provider (es. solo Gemini), A-X-L usa esclusivamente quello senza failover cross-provider.
