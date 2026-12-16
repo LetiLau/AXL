@@ -234,7 +234,7 @@ source .venv/bin/activate
 python tools/enroll_voice.py --name owner --lang both
 python tools/calibrate_speaker.py
 ```
-Update `AXL_SPEAKER_THRESHOLD` in `master_server/.env` with the calibrated value. See [Security & Voice Enrollment](security.md) for full details.
+Update `AXL_SPEAKER_THRESHOLD` in `master_server/.env` with the calibrated value. See [Security & Voice Enrollment](biometrics.md) for full details.
 
 ---
 

@@ -20,7 +20,7 @@ flowchart LR
         SPK["CAM++ Speaker ID<br/>(sherpa-onnx)"]
         STT["STT Engine<br/>Groq / faster-whisper / Gemini"]
         FP["Local Fast-Path<br/>(&lt; 5 ms)"]
-        LLM["Gemini Brain<br/>Flash-Lite / Pro"]
+        LLM["Multi-Provider Brain<br/>Gemini / Claude / GPT / Local"]
         TTS["Hybrid TTS + SFX<br/>Edge-TTS / Pocket / Piper"]
     end
 
@@ -62,7 +62,7 @@ Instead of writing custom C++ for the entire server (which adds development over
 | **Wake-Word** | `openWakeWord` (`axl.onnx`, ONNX) | Built-in Mel/feature extraction, runs only when VAD detects speech. |
 | **Speaker ID** | `sherpa-onnx` + CAM++ (`speaker_id.onnx`) | Pure C++ core, extracts L2-normalized embeddings and computes Cosine Similarity in &lt;15 ms. |
 | **STT** | Groq Whisper / `faster-whisper` (CTranslate2 INT8) | Zero local RAM with Groq Cloud (`whisper-large-v3-turbo`), or ~400–500 ms CPU inference offline. |
-| **Cloud Brain** | `google-genai` SDK | Official Gemini SDK with Automatic Function Calling (AFC) and dynamic model escalation. |
+| **Cognitive Brain** | `brain/` (`google-genai` + `httpx`) | Multi-provider orchestrator supporting **Gemini**, **OpenAI GPT**, **Anthropic Claude**, and **Local LLMs** (Ollama, LM Studio, llama.cpp, vLLM) with modular `.md` prompts and sentence streaming (`on_sentence`). |
 | **TTS** | `edge-tts` + `pocket-tts` + `piper-tts` | Studio-grade neural voices online with lazy-loaded, auto-evicted offline fallbacks. |
 
 ---
@@ -77,7 +77,7 @@ Audio arrives as raw 16 kHz, 16-bit mono PCM and passes through a state accumula
 4. **`SPEECH_END` (Hangover):** After **600–700 ms** of continuous silence (preventing premature cutoffs during natural pauses), the full PCM block (from pre-roll to hangover end) is extracted for Speaker Verification and STT.
 
 ### 3.2 Biometric Verification (`speaker_verifier.py`)
-The extracted audio is passed to `speaker_id.onnx` (CAM++). L2-normalized embeddings are compared against enrolled `.npy` centroids in `master_server/models/profiles/` using Cosine Similarity, enforcing `friendly`, `restrict`, or `paranoid` access rules. See [Security & Voice Enrollment](security.md) for details.
+The extracted audio is passed to `speaker_id.onnx` (CAM++). L2-normalized embeddings are compared against enrolled `.npy` centroids in `master_server/models/profiles/` using Cosine Similarity, enforcing `friendly`, `restrict`, or `paranoid` access rules. See [Security & Voice Enrollment](biometrics.md) for details.
 
 ### 3.3 Pluggable Speech-to-Text (`stt_engine.py`)
 Configured via `AXL_STT_BACKEND`:
@@ -86,10 +86,13 @@ Configured via `AXL_STT_BACKEND`:
 - **`gemini`:** Bypasses standalone STT and sends normalized audio directly to Gemini.
 - **`auto`:** Tries Groq (if `GROQ_API_KEY` is set) → local `faster-whisper` → Gemini multimodal.
 
-### 3.4 Two-Tiered Cognitive Routing (`commands.py` & `brain_gemini.py`)
-1. **Tier 1 — Local Fast-Path (`< 5 ms`):** Deterministic intents (timers, alarms, clock/date, mute, security mode, telemetry HUD toggle, common music controls) are intercepted in Python without calling the cloud.
-2. **Tier 2 — Gemini Cloud LLM:** Complex queries are sent as **pre-transcribed text** (eliminating raw WAV upload latency and saving API quota).
-   - **Dynamic Escalation:** Everyday requests use `GEMINI_MODEL` (default `gemini-3.5-flash-lite`). Coding, math/exam reasoning, detailed explanations, or explicit escalation phrases (*"usa hydrogen"*, *"ragiona bene"*) automatically route to `GEMINI_PRO_MODEL` (default `gemini-4-hydrogen`).
+### 3.4 Two-Tiered Cognitive Routing (`commands.py` & `brain/`)
+1. **Tier 1 — Local Fast-Path (`< 5 ms`):** Deterministic intents (timers, alarms, clock/date, mute, security mode, telemetry HUD toggle, common music controls) are intercepted in Python without calling any LLM.
+2. **Tier 2 — Multi-Provider Brain (`brain/`):** Complex queries are sent as **pre-transcribed text** with modular Markdown prompts (`brain/prompts/*.md` + `skills/*.md`) so only relevant skill instructions and tool schemas are sent per turn.
+   - **Supported Providers:** `gemini` (default, `google-genai`), `openai` (ChatGPT API), `claude` (Anthropic `/v1/messages`), and `local` (any OpenAI-compatible server such as Ollama, LM Studio, `llama.cpp`, or vLLM — either on `127.0.0.1` or on a Slave PC over LAN).
+   - **Sentence Streaming (`on_sentence`):** All providers stream output sentence-by-sentence directly into the TTS queue so A-X-L starts speaking before full generation completes.
+   - **Dynamic Escalation & Local Single-Model Default:** Cloud providers escalate coding, math/exam reasoning, or explicit escalation phrases (*"usa hydrogen"*, *"ragiona bene"*) from `fast_model` to `smart_model`. Local mode defaults to a single model to avoid RAM/VRAM swap, with an optional `smart_model` for high-VRAM hardware.
+   - **Offline-Only Mode (`AXL_OFFLINE_ONLY`):** Optional strict air-gapped flag disabling internet-only tools (`web_search`, `get_weather`, `get_air_quality`, cloud Spotify) while keeping local tools (clock, timers, alarms, local `tasks.json`/`calendar.json`, telemetry, security, mute, Slave commands, local Sonos UPnP) active.
 
 ### 3.5 Hybrid Neural TTS & Canine SFX (`tts_engine.py`)
 - **Online Primary (Italian & English):** Microsoft Edge Neural TTS (**Diego**, `it-IT-DiegoNeural` at `+10%` rate) synthesizes **both Italian and English** with real-time sentence-by-sentence streaming to preserve a single consistent voice identity.

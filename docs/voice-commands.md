@@ -55,7 +55,7 @@ Complex requests, multi-step intents, and general knowledge queries are handled 
 - **`get_server_telemetry()`, `get_slave_telemetry(target)`, `toggle_telemetry_hud(show, target)`:** Queries or displays live hardware metrics.
 
 ### 3.5 Biometric Voice Enrollment
-- **`enroll_voice_profile(profile_name)`:** Starts interactive 3-take voice enrollment for recalibrating `owner` or adding friends. See [Security & Voice Enrollment](security.md).
+- **`enroll_voice_profile(profile_name)`:** Starts interactive 3-take voice enrollment for recalibrating `owner` or adding friends. See [Security & Voice Enrollment](biometrics.md).
 
 ---
 

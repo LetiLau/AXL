@@ -53,11 +53,13 @@ flowchart LR
 
 ## Quick Start
 
-### Option A — Guided OS Installer *(Recommended)*
-For a hassle-free setup, use the **dedicated installer for your OS** (Linux / Windows). It automatically installs dependencies, downloads ONNX models, and interactively prompts you for **required and optional API keys** to generate `master_server/.env`.
+### Option A — Guided Setup & Config Manager *(Planned — Recommended)*
+A unified setup manager (backed by `uv` + a pinned `.python-version`, so you don't need to install Python manually) that you can **reopen at any time** to switch backends (STT, TTS, Brain) and optionally remove unused packages/models:
+- **Terminal Wizard (`rclone config`-style TUI):** Built for headless servers, ThinkPads without GNOME, and SSH sessions — offers both quick presets and step-by-step custom configuration.
+- **Optional Local GUI:** Shares the exact same configuration engine for desktop users, prompting interactively for required and optional API keys.
 
-### Option B — Custom / Manual Installation
-Use the commands below if you prefer a custom manual setup (full control over `.venv`, dependencies, and `.env`):
+### Option B — Custom / Manual CLI Installation
+Use the commands below if you prefer full manual control over `.venv`, dependencies, and `.env`:
 
 ```bash
 # 1. Install system audio library (Fedora / Debian)
@@ -81,11 +83,11 @@ python src/main.py
 Open **`http://127.0.0.1:8000/ui`** in a browser (or connect the Android Kiosk). To test audio from your PC without Android, run `python tools/test_mic_client.py`.
 
 ### API Keys Quick Guide
-Whether you use the OS installer or manual `.env` setup, here are the API keys A-X-L uses (see **[Setup & Configuration — API Keys Guide](docs/setup.md#api-keys-quick-guide)** for step-by-step instructions):
+Whether you use the guided setup or manual `.env` configuration, here are the API keys A-X-L uses (see **[Setup & Configuration — API Keys Guide](docs/setup.md#api-keys-quick-guide)** for step-by-step instructions):
 
 | Service | Status | Purpose | Where to Get It |
 |---|---|---|---|
-| **Gemini API** (`GEMINI_API_KEY`) | **Required** | Core cognitive brain & reasoning. *(Currently **Gemini-only**; support for additional LLM providers will be added in the future.)* | [Google AI Studio](https://aistudio.google.com/apikey) |
+| **LLM Brain** (`GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / Local) | **Required (1 provider)** | Core cognitive brain & reasoning. Supports **Google Gemini** (default), **OpenAI**, **Claude**, or a **100% local LLM** (Ollama / LM Studio / `llama.cpp` / vLLM — no API key needed). | [Google AI Studio](https://aistudio.google.com/apikey) • [OpenAI](https://platform.openai.com/api-keys) • [Anthropic](https://console.anthropic.com/) |
 | **Groq API** (`GROQ_API_KEY`) | **Recommended (Optional)** | Fast cloud Whisper STT (`whisper-large-v3-turbo`, 0 local RAM). Can be skipped by switching `AXL_STT_BACKEND` to `local` or `gemini`. | [GroqCloud Console](https://console.groq.com/keys) |
 | **Spotify Web API** (`SPOTIFY_CLIENT_ID` / `SECRET`) | **Optional** | Spotify Connect & Sonos multi-room music control (requires Spotify Premium). | [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) |
 | **Google Calendar & Tasks API** | **Planned / Optional** | Direct cloud calendar/task sync from Master Server *(currently synced via Android Kiosk `CalendarContract`)*. | [Google Cloud Console](https://console.cloud.google.com/apis/library) |
@@ -103,7 +105,7 @@ Whether you use the OS installer or manual `.env` setup, here are the API keys A
 | **[Voice Commands & Tools](docs/voice-commands.md)** | Wake-word, Local Fast-Path, Gemini AFC tools, model escalation, canine SFX. |
 | **[Cybernetic Visor UI](docs/visor-ui.md)** | HUD states, AMOLED protection, telemetry cards, music widget, tactical controls. |
 | **[Terminal Admin Commands](docs/terminal-commands.md)** | Interactive REPL console commands (`/speak`, `/ask`, `/spotify`, `/brain`, `/quota`, ...). |
-| **[Security & Voice Enrollment](docs/security.md)** | `friendly` / `restrict` / `paranoid` modes, online/offline enrollment, threshold calibration. |
+| **[Security & Voice Enrollment](docs/biometrics.md)** | `friendly` / `restrict` / `paranoid` modes, online/offline enrollment, threshold calibration. |
 | **[Remote & Cloud Deployment](docs/remote-deployment.md)** | Hosting Master on a Cloud VM (Oracle ARM) safely via Tailscale/WireGuard VPN. |
 | **[Rust Audio Core](master_server/axl_audio_core/README.md)** | Optional PyO3 native Rust extension for `RingBuffer` and DSP utilities. |
 | **[Dev Notes](docs/dev-notes/)** | Personal development logs and phase checklists (`ToDo.md`). |
