@@ -10,7 +10,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 from google import genai
@@ -597,6 +597,7 @@ class GeminiBrain:
         security_mode: str = "friendly",
         lang: Optional[str] = None,
         time_format: str = "24h",
+        on_sentence: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
         """
         Processes a pre-transcribed text query via Gemini API using text-only ingestion.
@@ -692,6 +693,7 @@ class GeminiBrain:
 
         req_timeout = SMART_REQUEST_TIMEOUT_SEC if lane == "smart" else FAST_REQUEST_TIMEOUT_SEC
         for idx, model_name in enumerate(models_to_try):
+            emitted_any = False
             try:
                 cfg_level = routed_level if lane == "smart" else DEFAULT_THINKING_LEVEL
                 self._reset_chat_session(
@@ -701,13 +703,69 @@ class GeminiBrain:
                     tools=active_tools,
                 )
                 logger.debug(f"Text ingestion started | Model: {model_name} | Query: '{user_text}'")
-                response = await asyncio.wait_for(
-                    self.active_chat.send_message([text_part]),
-                    timeout=req_timeout,
-                )
-                self._record_usage(model_name, response)
+                if on_sentence is None:
+                    response = await asyncio.wait_for(
+                        self.active_chat.send_message([text_part]),
+                        timeout=req_timeout,
+                    )
+                    self._record_usage(model_name, response)
+                    raw_output = response.text.strip() if response.text else ""
+                else:
+                    raw_chunks: List[str] = []
+                    reply_buf = ""
+                    reply_started = False
+                    last_chunk = None
+                    deadline = time.monotonic() + req_timeout
 
-                raw_output = response.text.strip() if response.text else ""
+                    stream = await asyncio.wait_for(
+                        self.active_chat.send_message_stream([text_part]),
+                        timeout=req_timeout,
+                    )
+                    async for chunk in stream:
+                        last_chunk = chunk
+                        delta = getattr(chunk, "text", None) or ""
+                        if not delta:
+                            continue
+                        raw_chunks.append(delta)
+                        joined = "".join(raw_chunks)
+
+                        if not reply_started:
+                            r_match = re.search(r"REPLY:\s*", joined, re.IGNORECASE)
+                            if r_match:
+                                reply_started = True
+                                reply_buf = joined[r_match.end():]
+                            elif len(joined) > 48 and not re.match(r"^\s*TRANSCRIPT:", joined, re.IGNORECASE):
+                                reply_started = True
+                                reply_buf = joined
+                        else:
+                            reply_buf += delta
+
+                        if reply_started:
+                            while True:
+                                m = re.search(r"(?<!\d)[.!?]+(?:\s+|$)", reply_buf)
+                                if not m or m.end() < 16:
+                                    break
+                                sentence = reply_buf[:m.end()].strip()
+                                reply_buf = reply_buf[m.end():]
+                                if sentence:
+                                    emitted_any = True
+                                    await on_sentence(sentence)
+
+                        if time.monotonic() > deadline:
+                            raise asyncio.TimeoutError("Streaming response exceeded timeout")
+
+                    if last_chunk is not None:
+                        self._record_usage(model_name, last_chunk)
+                    raw_output = "".join(raw_chunks).strip()
+                    if not reply_started:
+                        cleaned_tail = re.sub(r"^TRANSCRIPT:\s*.*?\n", "", raw_output, flags=re.IGNORECASE).strip()
+                        cleaned_tail = re.sub(r"^REPLY:\s*", "", cleaned_tail, flags=re.IGNORECASE).strip()
+                        reply_buf = cleaned_tail
+                    tail = reply_buf.strip()
+                    if tail:
+                        emitted_any = True
+                        await on_sentence(tail)
+
                 logger.debug(f"[BRAIN RAW OUTPUT] Model: {model_name} | Raw: {raw_output}")
 
                 reply_text = raw_output
@@ -748,6 +806,15 @@ class GeminiBrain:
             except asyncio.TimeoutError as exc:
                 last_error = exc
                 self._model_cooldowns[model_name] = time.monotonic() + MODEL_COOLDOWN_SECONDS
+                if emitted_any:
+                    logger.warning(f"[BRAIN STREAM TIMEOUT] '{model_name}' timed out mid-stream after emitting partial reply.")
+                    return {
+                        "status": "success",
+                        "transcript": user_text,
+                        "text_response": "".join(raw_chunks).strip(),
+                        "is_stranger": is_stranger,
+                        "model_used": model_name,
+                    }
                 next_model = models_to_try[idx + 1] if idx + 1 < len(models_to_try) else None
                 next_msg = f"falling back to '{next_model}'." if next_model else f"no remaining models in '{lane}' lane."
                 logger.warning(
@@ -756,6 +823,15 @@ class GeminiBrain:
                 continue
             except Exception as exc:
                 last_error = exc
+                if emitted_any:
+                    logger.warning(f"[BRAIN STREAM PARTIAL] '{model_name}' errored after emitting partial reply: {exc}")
+                    return {
+                        "status": "success",
+                        "transcript": user_text,
+                        "text_response": "".join(raw_chunks).strip(),
+                        "is_stranger": is_stranger,
+                        "model_used": model_name,
+                    }
                 err_str = str(exc)
                 if "429" in err_str or "503" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                     self._record_rate_limit(model_name)

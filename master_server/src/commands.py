@@ -10,6 +10,7 @@ import logging
 import os
 import random
 import re
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import psutil
@@ -792,20 +793,34 @@ def _fallback_free_web_search(query: str) -> Optional[str]:
     return None
 
 
+_SEARCH_GROUNDING_BLOCKED_UNTIL: float = 0.0
+_SEARCH_GROUNDING_COOLDOWN_SEC: float = float(os.getenv("AXL_SEARCH_GROUNDING_COOLDOWN_SEC", "3600"))
+
+
+def _is_search_grounding_enabled() -> bool:
+    """Returns False if Google Search Grounding is disabled via env or in 429/free-tier cooldown."""
+    flag = os.getenv("AXL_GOOGLE_SEARCH_GROUNDING", "auto").strip().lower()
+    if flag in ("0", "false", "off", "no", "disabled"):
+        return False
+    return time.monotonic() >= _SEARCH_GROUNDING_BLOCKED_UNTIL
+
+
 def web_search(query: str) -> str:
     """
     Searches Google online for up-to-date news, sports results, events, prices, or recent real-world facts.
-    Automatically falls back to free Google News RSS / DuckDuckGo if Gemini Search Grounding hits 429 quota limits.
+    Automatically falls back to free Google News RSS / DuckDuckGo if Gemini Search Grounding hits 429 quota limits,
+    and remembers the 429/free-tier block to bypass wasted latency on subsequent searches.
 
     Args:
         query: Concise search query in natural language (e.g. 'ultime notizie Italia oggi', 'risultato partita Milan ieri').
     """
+    global _SEARCH_GROUNDING_BLOCKED_UNTIL
     clean_q = str(query or "").strip()
     if not clean_q:
         return "Query di ricerca vuota."
 
     logger.info(f"[COMMAND: web_search] Query: '{clean_q}'")
-    client = _get_search_genai_client()
+    client = _get_search_genai_client() if _is_search_grounding_enabled() else None
     if client is not None:
         try:
             from google.genai import types
@@ -830,7 +845,15 @@ def web_search(query: str) -> str:
             if answer:
                 return answer
         except Exception as exc:
-            logger.warning(f"[web_search] Google Search grounding failed for '{clean_q}': {exc}")
+            err_str = str(exc)
+            if any(tok in err_str for tok in ("429", "RESOURCE_EXHAUSTED", "limit: 0", "quota")):
+                _SEARCH_GROUNDING_BLOCKED_UNTIL = time.monotonic() + _SEARCH_GROUNDING_COOLDOWN_SEC
+                logger.warning(
+                    f"[web_search] Google Search grounding quota exhausted/unavailable; "
+                    f"bypassing it for {int(_SEARCH_GROUNDING_COOLDOWN_SEC // 60)}m and using DuckDuckGo/RSS directly."
+                )
+            else:
+                logger.warning(f"[web_search] Google Search grounding failed for '{clean_q}': {exc}")
 
     # Free fallback when billing/Search Grounding is disabled (429 limit: 0) or unavailable
     fallback_res = _fallback_free_web_search(clean_q)
