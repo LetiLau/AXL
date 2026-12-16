@@ -10,12 +10,17 @@ As a proud Italian student I decided to make A-X-L bilingual so it speaks both ð
 
 
 #### Meaning of the acronym
-- *Adaptive:* Chooses whether to process locally (privacy/latency) or in the cloud (Gemini Pro/Flash).
+- *Adaptive:* Chooses whether to process locally or in the cloud.
 - *eXecution:* Executes practical commands (OS automation, local scripts).
 - *Logistics:* Manages the ecosystem, PC resources, and local home automation.
 
 And also
 - *Distrust:* Reacts to strangers via local voice recognition (Speaker Verification).
+
+
+#### AI engine general info
+A-X-L is now designed to use Gemini API to answer more difficult questions.
+Support for others AI (such Claude, GPT and local models) is under development
 
 ---
 
