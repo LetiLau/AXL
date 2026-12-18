@@ -12,7 +12,7 @@ import time
 import wave
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -29,7 +29,7 @@ import uvicorn
 
 from audio_pipeline import AudioPipeline
 from audio_utils import normalize_pcm_for_stt, pcm_to_wav_bytes
-from brain_gemini import GeminiBrain
+from brain import AXLBrain
 from ring_buffer import AudioRingBuffer
 from speaker_verifier import SpeakerVerifier
 from spotify_controller import spotify_controller
@@ -51,6 +51,7 @@ from commands import (
     is_unmute_intent,
     register_telemetry_listener,
     set_command_auth_context,
+    set_offline_only_mode,
 )
 
 THRESHOLD_VAR = float(os.getenv("AXL_SPEAKER_THRESHOLD", "0.48"))  # Configurable via .env, calibrated with tools/calibrate_speaker.py
@@ -167,7 +168,7 @@ class StreamManager:
         self.pipeline: Optional[AudioPipeline] = None
         self.verifier: Optional[SpeakerVerifier] = None
         self.stt: Optional[STTEngine] = None
-        self.brain: Optional[GeminiBrain] = None
+        self.brain: Optional[AXLBrain] = None
         self.tts: Optional[PiperTTSEngine] = None
         self.active_client: Optional[WebSocket] = None
         self.ui_clients: Set[WebSocket] = set()
@@ -247,7 +248,13 @@ class StreamManager:
                     )
         else:
             self.stt = STTEngine(backend="local")
-        self.brain = GeminiBrain()
+        self.brain = AXLBrain()
+        set_offline_only_mode(self.brain.offline_only)
+        if stt_backend == "gemini" and "gemini" not in self.brain.get_brain_status().get("configured_providers", []):
+            logger.warning(
+                "[STT INIT] AXL_STT_BACKEND=gemini selected but GEMINI_API_KEY is missing. "
+                "For non-Gemini or offline setups, set AXL_STT_BACKEND=local (faster-whisper) or groq."
+            )
         self.tts = PiperTTSEngine(models_dir=MODELS_DIR)
 
         # Register telemetry bridge for function calling and HUD synchronization
@@ -983,6 +990,7 @@ class StreamManager:
         sim_score: float = 1.0,
         lang: Optional[str] = None,
         precomputed_reply: Optional[str] = None,
+        on_reply_ready: Optional[Callable[[str], Any]] = None,
     ) -> str:
         """
         Executes a user command string through the complete two-tiered cognitive pipeline:
@@ -1004,6 +1012,7 @@ class StreamManager:
 
         is_stranger = not is_authorized
         vocal_reply = ""
+        reply_notified = False
 
         # Set biometric / admin authorization context for tool invocation (AFC)
         set_command_auth_context(
@@ -1142,12 +1151,23 @@ class StreamManager:
                 logger.info("[COMMAND ABORT] Stale/aborted brain result dropped.")
                 return ""
 
+            vocal_reply = ensure_dog_sound(result.get("text_response", ""))
+            if on_reply_ready is not None and vocal_reply:
+                try:
+                    on_reply_ready(vocal_reply)
+                except Exception:
+                    pass
+                reply_notified = True
+
             if speak_stream_task is not None and streamed_sentences:
                 await speak_stream_task
 
-            vocal_reply = ensure_dog_sound(result.get("text_response", ""))
-
-        logger.info(f">>> [A-X-L SPEAKS ({lang.upper()})]: \"{vocal_reply}\" <<<")
+        if not reply_notified and on_reply_ready is not None and vocal_reply:
+            try:
+                on_reply_ready(vocal_reply)
+            except Exception:
+                pass
+            reply_notified = True
 
         # 3. Synchronous Intent Guardrails
         can_mute = is_authorized or (sec_mode == "friendly")
@@ -1258,6 +1278,8 @@ class StreamManager:
                 "type": "STATE_CHANGE",
                 "state": "IDLE",
             })
+
+        logger.info(f">>> [A-X-L SPEAKS ({lang.upper()})]: \"{vocal_reply}\" <<<")
 
         return vocal_reply
 

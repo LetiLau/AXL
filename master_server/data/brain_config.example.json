@@ -1,0 +1,34 @@
+{
+  "active_provider": "gemini",
+  "routing_mode": "auto",
+  "offline_only": false,
+  "cross_provider_fallback": false,
+  "fallback_order": [],
+  "providers": {
+    "gemini": {
+      "fast_model": "gemini-3.5-flash-lite",
+      "smart_model": "gemini-4-hydrogen",
+      "fast_thinking": "",
+      "smart_thinking": "MEDIUM",
+      "auto_routing": true
+    },
+    "openai": {
+      "base_url": "https://api.openai.com/v1",
+      "fast_model": "gpt-4o-mini",
+      "smart_model": "gpt-4o",
+      "auto_routing": true
+    },
+    "claude": {
+      "base_url": "https://api.anthropic.com/v1",
+      "fast_model": "claude-haiku-4-5",
+      "smart_model": "claude-sonnet-4-5",
+      "auto_routing": true
+    },
+    "local": {
+      "base_url": "http://127.0.0.1:11434/v1",
+      "fast_model": "qwen2.5:7b-instruct",
+      "smart_model": "",
+      "auto_routing": false
+    }
+  }
+}

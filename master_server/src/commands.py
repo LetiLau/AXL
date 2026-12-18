@@ -506,6 +506,19 @@ _WMO_WEATHER_CODES: Dict[int, str] = {
 }
 
 _SEARCH_GENAI_CLIENT: Any = None
+_OFFLINE_ONLY_MODE: Optional[bool] = None
+
+
+def set_offline_only_mode(enabled: bool) -> None:
+    """Syncs runtime offline-only flag from AXLBrain into command dispatchers."""
+    global _OFFLINE_ONLY_MODE
+    _OFFLINE_ONLY_MODE = bool(enabled)
+
+
+def _is_offline_only() -> bool:
+    if _OFFLINE_ONLY_MODE is not None:
+        return _OFFLINE_ONLY_MODE
+    return os.getenv("AXL_OFFLINE_ONLY", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _get_search_genai_client():
@@ -514,7 +527,7 @@ def _get_search_genai_client():
     if _SEARCH_GENAI_CLIENT is None:
         from google import genai
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if not api_key or api_key.startswith("INSERISCI"):
+        if not api_key or api_key.upper().startswith(("INSERISCI", "YOUR_", "INSERT_", "REPLACE_")):
             return None
         _SEARCH_GENAI_CLIENT = genai.Client(api_key=api_key)
     return _SEARCH_GENAI_CLIENT
@@ -528,6 +541,9 @@ def get_weather(city: str = "", days: int = 2) -> str:
         city: City name requested by the user (e.g. 'Milano', 'Roma'). If empty, falls back to AXL_DEFAULT_CITY in .env.
         days: Number of forecast days to include (1 for today only, 2 for today + tomorrow, up to 7).
     """
+    if _is_offline_only():
+        return "Modalità solo offline (AXL_OFFLINE_ONLY) attiva: il meteo online è disabilitato."
+
     target_city = str(city or "").strip() or os.getenv("AXL_DEFAULT_CITY", "").strip()
     if not target_city:
         return (
@@ -633,6 +649,9 @@ def get_air_quality(city: str = "", days: int = 2) -> str:
         city: City name requested by the user (e.g. 'Torino', 'Milano'). If empty, falls back to AXL_DEFAULT_CITY in .env.
         days: Number of forecast days to include (1 for today, 2 for today + tomorrow, up to 5).
     """
+    if _is_offline_only():
+        return "Modalità solo offline (AXL_OFFLINE_ONLY) attiva: la qualità dell'aria online è disabilitata."
+
     target_city = str(city or "").strip() or os.getenv("AXL_DEFAULT_CITY", "").strip()
     if not target_city:
         return (
@@ -815,6 +834,9 @@ def web_search(query: str) -> str:
         query: Concise search query in natural language (e.g. 'ultime notizie Italia oggi', 'risultato partita Milan ieri').
     """
     global _SEARCH_GROUNDING_BLOCKED_UNTIL
+    if _is_offline_only():
+        return "Modalità solo offline (AXL_OFFLINE_ONLY) attiva: la ricerca web è disabilitata."
+
     clean_q = str(query or "").strip()
     if not clean_q:
         return "Query di ricerca vuota."

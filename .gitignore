@@ -15,8 +15,10 @@ ENV/
 master_server/data/spotify_token.json
 master_server/data/spotify_zeroconf_credentials.json
 master_server/data/*credentials*.json
+master_server/data/brain_config.json
 *.spotify_cache
 !master_server/data/spotify_zeroconf_credentials.example.json
+!master_server/data/brain_config.example.json
 
 # OS specific files
 .DS_Store

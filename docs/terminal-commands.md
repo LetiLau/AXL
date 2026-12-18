@@ -179,19 +179,24 @@ Persisted in `master_server/data/calendar.json` (defaults to `list` if no subcom
 ## 7. Brain Routing, API Quota & Conversational Memory
 
 ### `/brain` (`/model`)
-- `/brain` *(no arguments)*: Prints active provider, registered providers, routing mode, active model, fast/smart defaults with thinking levels, and any active cooldowns.
-- `/brain <auto | smart | fast | model_id>`: Switches routing mode or pins a specific model live at runtime without editing `.env` or restarting.
+- `/brain` *(no arguments)*: Prints active provider, configured providers, routing mode, active model, fast/smart defaults, `offline_only` state, local LLM URL, and any active cooldowns.
+- `/brain <auto | smart | fast | model_id>`: Switches routing mode or pins a specific model live at runtime and persists to `data/brain_config.json`.
+- `/brain provider <gemini | openai | claude | local>`: Hot-swaps the active LLM provider while preserving conversational memory.
+- `/brain fallback <on | off | order p1,p2,...>`: Enables/disables opt-in automatic cross-provider fallback when the active provider fails or hits quota limits.
+- `/brain local-models`: Queries `GET /v1/models` on your configured local engine (Ollama / LM Studio / `llama.cpp`) and lists installed models.
+- `/brain local-url <url>`: Sets the OpenAI-compatible local endpoint (e.g. `http://127.0.0.1:11434/v1` or `http://<slave-ip>:11434/v1`).
+- `/brain offline <on | off>`: Toggles strict `AXL_OFFLINE_ONLY` mode (disables `web_search`, weather, air quality, and cloud Spotify while keeping local tools active).
 
 ### `/quota`
 Displays a per-model report of locally tracked usage since server startup (resets at midnight):
-- `RPM` (used / limit), `RPD` (used / limit)
+- `RPM` (used / limit when known), `RPD` (used / limit when known)
 - `in` / `out` token counts
 - `429` rate-limit hit count and active `[COOLDOWN Xs]` timers
 
 ### `/memory` (`/memoria`) & `/clear_memory`
-`GeminiBrain` keeps up to `max_history_turns` (default 8 turns / 16 messages) in RAM (`text_history`):
+`AXLBrain` keeps up to `max_history_turns` (default 8 turns / 16 messages) in RAM (`text_history`), preserved across provider switches:
 - `/memory` or `/memory status` (`info`, `stato`): Shows active turns and message count (`turns/max_history_turns`).
-- `/memory clear` (`reset`, `pulisci`, `dimentica`) or `/clear_memory` (`/reset_memory`, `/forget`, `/dimentica`, `/pulisci_memoria`): Clears `text_history` and resets the active Gemini chat session.
+- `/memory clear` (`reset`, `pulisci`, `dimentica`) or `/clear_memory` (`/reset_memory`, `/forget`, `/dimentica`, `/pulisci_memoria`): Clears `text_history` and resets the conversational session.
 
 ---
 

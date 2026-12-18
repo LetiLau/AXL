@@ -127,6 +127,8 @@ Non-secret preferences (active provider, selected models, local URL, `offline_on
 | Variable | Default | Description |
 |---|---|---|
 | `AXL_BRAIN_PROVIDER` | `gemini` | Active brain provider: `gemini`, `openai`, `claude`, or `local`. |
+| `AXL_CROSS_PROVIDER_FALLBACK` | `false` | Opt-in multi-AI fallback: if `true` and the active provider fails/exhausts quota, falls back to other configured providers. |
+| `AXL_FALLBACK_PROVIDERS` | *(empty)* | Optional comma-separated fallback order (e.g. `claude,openai,local`). |
 | `GEMINI_API_KEY` | — | Google AI Studio API key (required when using `gemini`). |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primary Gemini fast conversational model. |
 | `GEMINI_THINKING_LEVEL` | *(unset)* | Optional thinking level (`minimal`, `low`, `medium`, `high`). |

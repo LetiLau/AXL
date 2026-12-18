@@ -20,7 +20,14 @@ import psutil
 
 from task_manager import task_manager
 from tts_engine import detect_language
-from commands import get_random_dog_sound, play_music, media_control, list_music_devices, get_now_playing
+from commands import (
+    get_now_playing,
+    get_random_dog_sound,
+    list_music_devices,
+    media_control,
+    play_music,
+    set_offline_only_mode,
+)
 from logging_utils import make_colored_print
 from spotify_controller import spotify_controller
 
@@ -122,6 +129,14 @@ class ConsoleManager:
                 print(f"[Console -> A-X-L]: \"{args_str}\"")
                 sec_mode = self.stream_manager.verifier.security_mode if self.stream_manager.verifier else "friendly"
                 cmd_lang = detect_language(args_str)
+                printed_reply = False
+
+                def _print_reply_now(r: str):
+                    nonlocal printed_reply
+                    if not printed_reply:
+                        print(f"[A-X-L Reply]: {r}", flush=True)
+                        printed_reply = True
+
                 reply = await self.stream_manager.process_text_command(
                     transcript=args_str,
                     identity="ADMIN_TERMINAL",
@@ -129,8 +144,10 @@ class ConsoleManager:
                     sec_mode=sec_mode,
                     sim_score=1.0,
                     lang=cmd_lang,
+                    on_reply_ready=_print_reply_now,
                 )
-                print(f"[A-X-L Reply]: {reply}")
+                if not printed_reply and reply:
+                    print(f"[A-X-L Reply]: {reply}", flush=True)
 
             # 3b. STRANGER TEST SIMULATION (Simulate unauthorized speaker in RESTRICT/PARANOID mode)
             elif cmd_name in ["/stranger_test", "/stranger", "/test_stranger"]:
@@ -242,30 +259,31 @@ class ConsoleManager:
             elif cmd_name in ["/clear", "/cls"]:
                 os.system("clear" if os.name != "nt" else "cls")
 
-            # 13. GEMINI MEMORY MANAGEMENT
+            # 13. BRAIN MEMORY MANAGEMENT
             elif cmd_name in ["/clear_memory", "/reset_memory", "/forget", "/dimentica", "/pulisci_memoria"]:
                 brain = self.stream_manager.brain
                 if not brain:
-                    print("[Console] Error: Gemini Brain is not initialized.")
+                    print("[Console] Error: Brain is not initialized.")
                 else:
                     prev_count = len(brain.text_history)
                     brain.reset_session()
-                    print(f"[Console] Gemini conversational memory cleared ({prev_count} message(s) removed; session reset).")
+                    print(f"[Console] Brain conversational memory cleared ({prev_count} message(s) removed; session reset).")
 
             elif cmd_name in ["/memory", "/memoria"]:
                 brain = self.stream_manager.brain
                 if not brain:
-                    print("[Console] Error: Gemini Brain is not initialized.")
+                    print("[Console] Error: Brain is not initialized.")
                 else:
                     sub = args_str.lower().strip()
                     if sub in ["clear", "reset", "pulisci", "dimentica"]:
                         prev_count = len(brain.text_history)
                         brain.reset_session()
-                        print(f"[Console] Gemini conversational memory cleared ({prev_count} message(s) removed; session reset).")
+                        print(f"[Console] Brain conversational memory cleared ({prev_count} message(s) removed; session reset).")
                     elif sub in ["", "status", "info", "stato"]:
                         msg_count = len(brain.text_history)
                         turns = msg_count // 2
-                        print(f"[Console] Gemini memory: {turns}/{brain.max_history_turns} turns ({msg_count} messages) in text_history.")
+                        prov = brain.active_provider.upper()
+                        print(f"[Console] Brain memory ({prov}): {turns}/{brain.max_history_turns} turns ({msg_count} messages) in text_history.")
                     else:
                         print("[Console] Usage: /memory [status | clear]")
 
@@ -277,8 +295,7 @@ class ConsoleManager:
                 elif not args_str.strip():
                     self._print_brain_status()
                 else:
-                    desc = brain.set_mode(args_str)
-                    print(f"[Console] Brain mode updated at runtime -> {desc}")
+                    await self._handle_brain_command(brain, args_str.strip())
 
             elif cmd_name == "/quota":
                 self._print_quota()
@@ -656,6 +673,75 @@ class ConsoleManager:
             f"| Python {platform.python_version()} | Terminate cmd: `{kill_hint}`"
         )
 
+    async def _handle_brain_command(self, brain: Any, args_str: str):
+        parts = args_str.split(maxsplit=1)
+        sub = parts[0].lower().strip()
+        rest = parts[1].strip() if len(parts) > 1 else ""
+
+        if sub == "provider":
+            if not rest:
+                st = brain.get_brain_status()
+                print(f"[Console] Active provider: {st['provider'].upper()} | Available: {', '.join(st['registered_providers'])}")
+                print("[Console] Usage: /brain provider <gemini | openai | claude | local>")
+                return
+            try:
+                desc = brain.set_provider(rest, persist=True)
+                print(f"[Console] Brain provider switched -> {desc} (saved to data/brain_config.json)")
+            except ValueError as exc:
+                print(f"[Console] Error: {exc}")
+        elif sub == "offline":
+            low = rest.lower()
+            if low in ("on", "true", "1", "yes", "si", "sì"):
+                desc = brain.set_offline_only(True, persist=True)
+                set_offline_only_mode(True)
+                print(f"[Console] Offline-only mode -> {desc}")
+            elif low in ("off", "false", "0", "no"):
+                desc = brain.set_offline_only(False, persist=True)
+                set_offline_only_mode(False)
+                print(f"[Console] Offline-only mode -> {desc}")
+            else:
+                print("[Console] Usage: /brain offline <on | off>")
+        elif sub == "local-url":
+            if not rest:
+                st = brain.get_brain_status()
+                print(f"[Console] Current local LLM base URL: {st.get('local_base_url', '')}")
+                print("[Console] Usage: /brain local-url <http://127.0.0.1:11434/v1>")
+                return
+            try:
+                url = brain.set_local_url(rest, persist=True)
+                print(f"[Console] Local LLM base URL updated -> {url}")
+            except ValueError as exc:
+                print(f"[Console] Error: {exc}")
+        elif sub == "fallback":
+            fb_parts = rest.split(maxsplit=1) if rest else []
+            fb_cmd = fb_parts[0].lower().strip() if fb_parts else ""
+            if fb_cmd in ("on", "true", "1", "yes", "si", "sì"):
+                desc = brain.set_cross_provider_fallback(True, persist=True)
+                print(f"[Console] Cross-provider fallback -> {desc}")
+            elif fb_cmd in ("off", "false", "0", "no"):
+                desc = brain.set_cross_provider_fallback(False, persist=True)
+                print(f"[Console] Cross-provider fallback -> {desc}")
+            elif fb_cmd == "order" and len(fb_parts) > 1:
+                order = [x.strip().lower() for x in fb_parts[1].replace(",", " ").split() if x.strip()]
+                desc = brain.set_cross_provider_fallback(True, order=order, persist=True)
+                print(f"[Console] Cross-provider fallback -> {desc}")
+            else:
+                print("[Console] Usage: /brain fallback <on | off | order p1,p2,...>")
+        elif sub == "local-models":
+            st = brain.get_brain_status()
+            url = st.get("local_base_url", "")
+            models = await brain.list_local_models()
+            if not models:
+                print(f"[Console] No local models found at {url} (is Ollama / LM Studio / llama.cpp running?)")
+            else:
+                print(f"[Console] Local models available at {url}:")
+                for m in models:
+                    print(f"   - {m}")
+                print("[Console] Select one with: /brain <model_id> (or switch provider with: /brain provider local)")
+        else:
+            desc = brain.set_mode(args_str, persist=True)
+            print(f"[Console] Brain mode updated -> {desc}")
+
     def _print_brain_status(self):
         brain = self.stream_manager.brain
         if not brain:
@@ -663,21 +749,32 @@ class ConsoleManager:
             return
         st = brain.get_brain_status()
         providers = ", ".join(st["registered_providers"])
-        print("\n" + "=" * 55)
+        configured = ", ".join(st.get("configured_providers") or []) or "none"
+        print("\n" + "=" * 62)
         print(" A-X-L COGNITIVE BRAIN STATUS")
-        print("=" * 55)
+        print("=" * 62)
         print(f" * Active Provider:   {st['provider'].upper()} (available: {providers})")
+        print(f" * Configured:        {configured}")
         print(f" * Routing Mode:      {st['mode']}")
         print(f" * Active Model:      {st['active_model']}")
         print(f" * Fast Default:      {st['default_fast']} (thinking: {st['fast_thinking']})")
         print(f" * Smart Default:     {st['default_pro']} (thinking: {st['smart_thinking']})")
+        print(f" * Offline-Only Mode: {'ON (online tools disabled)' if st.get('offline_only') else 'OFF'}")
+        fb_on = st.get("cross_provider_fallback", False)
+        fb_ord = ", ".join(st.get("fallback_order") or []) or "auto (configured providers)"
+        print(f" * Multi-AI Fallback: {'ON (' + fb_ord + ')' if fb_on else 'OFF (single-provider)'}")
+        if st["provider"] == "local" or st.get("local_base_url"):
+            print(f" * Local Base URL:    {st.get('local_base_url')}")
         if st["cooldowns"]:
             cd_str = ", ".join(f"{m} ({sec}s)" for m, sec in st["cooldowns"].items())
             print(f" * Active Cooldowns:  {cd_str}")
         else:
             print(" * Active Cooldowns:  None")
-        print(" * Switch runtime:    /brain <auto | smart | fast | model_id>")
-        print("=" * 55 + "\n")
+        print(" * Switch commands:   /brain <auto | smart | fast | model_id>")
+        print("                      /brain provider <gemini | openai | claude | local>")
+        print("                      /brain fallback <on|off|order p1,p2> | offline <on|off>")
+        print("                      /brain local-models | local-url <url>")
+        print("=" * 62 + "\n")
 
     def _print_quota(self):
         brain = self.stream_manager.brain
@@ -770,7 +867,7 @@ class ConsoleManager:
         print(" /audio <status|kick>     : Inspects or disconnects the active audio stream client")
         print(" /status                  : Shows system health, connected screens, and biometric profiles")
         print(" /pid                     : Shows Master Server PID, OS info, and external terminate command")
-        print(" /brain [mode|model]      : Shows or switches brain mode at runtime (auto | smart | fast | <model_id>)")
+        print(" /brain [subcmd]          : Status, routing (auto|smart|fast|<model_id>), provider <gemini|openai|claude|local>, local-models, offline <on|off>")
         print(" /quota                   : Shows locally tracked RPM/RPD/tokens & active 429 cooldowns")
         print(" /loglevel [level]        : Shows or sets runtime log verbosity (debug | info | warning | error)")
         print(" /clients                 : Lists connected audio, UI WebSocket clients (with IP), and Slave PC status")
