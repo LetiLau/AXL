@@ -543,6 +543,12 @@ Per portare la cattura vocale del Galaxy A33 al livello di un Amazon Echo / Goog
     - **TTS:** Edge-TTS (`Diego`) ↔ Offline locale (`Pocket TTS`, `Piper`, eventuale `Kokoro`)
     - **Brain:** Google Gemini ↔ OpenAI (GPT) ↔ Anthropic Claude ↔ LLM Locale Offline (Ollama / LM Studio / `llama.cpp` / vLLM, rilevando automaticamente i modelli via `GET /v1/models` e supportando anche PC Slave in LAN)
   - **Avviso esplicito `AXL_OFFLINE_ONLY`:** Se l'utente abilita la modalità solo offline dall'app/wizard, mostrare un avviso chiaro su cosa smette di funzionare (`web_search`, meteo, qualità dell'aria, Spotify cloud) rispetto a ciò che continua a funzionare localmente (orologio, timer, sveglie, task/calendario locali in `data/*.json`, telemetria, sicurezza, mute, comandi Slave, Sonos LAN).
+  - **Verifica API Key & Tendina Dinamica Modelli (`*_MODEL`) con Cache:**
+    - I menu a tendina dei modelli (`GEMINI_MODEL`, `OPENAI_MODEL`, `CLAUDE_MODEL`, ecc.) restano **disabilitati/grigi** finché non è presente una API key valida.
+    - **Cache con impronta (`key_hash` in `data/brain_config.json`, mai la key in chiaro):** quando l'utente riapre l'app per cambiare altre opzioni (auto-routing, Spotify, città, lingua, formato orario) senza aver modificato la API key, il tasto **"Verifica"** resta grigio con tooltip *"Già verificata"* e la tendina legge i modelli salvati in cache a **0 chiamate API**; torna cliccabile solo quando la API key viene cambiata.
+    - **Doppia modalità trasparente con avviso quota:**
+      1. **`Verifica chiave`** (gratis via `GET /models`, 0 quota consumata): valida la key e popola la tendina con la lista generica completa dei modelli del provider per chi vuole scegliere manualmente.
+      2. **`Trova modelli validi per il mio piano`** *(con avviso chiaro all'utente)*: informa che il controllo invia **1 micro-richiesta per ogni modello candidato** (`max_output_tokens=1` in parallelo) consumando quota (rilevante soprattutto su Free Tier), quindi filtra nella tendina solo i modelli che rispondono `200 OK` (segnando o nascondendo quelli bloccati dal piano).
   - **Gestione automatica dipendenze & pulizia:** installa pacchetti/modelli necessari via `uv pip install` + `dowload_models.py`, e quando si disattiva un modulo **chiede conferma all'utente se disinstallare dipendenze e cancellare i pesi ONNX/GGUF non più usati** per liberare disco/RAM.
 
 ---
