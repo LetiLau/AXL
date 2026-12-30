@@ -30,21 +30,25 @@ DEFAULT_BRAIN_CONFIG: Dict[str, Any] = {
     "providers": {
         "gemini": {
             "fast_model": "gemini-3.5-flash-lite",
-            "smart_model": "gemini-4-hydrogen",
+            "smart_model": "gemini-helium",
             "fast_thinking": "",
             "smart_thinking": "MEDIUM",
             "auto_routing": True,
         },
         "openai": {
             "base_url": "https://api.openai.com/v1",
-            "fast_model": "gpt-4o-mini",
-            "smart_model": "gpt-4o",
+            "fast_model": "gpt-5.4-mini",
+            "smart_model": "gpt-6.1-sol",
+            "fast_thinking": "",
+            "smart_thinking": "MEDIUM",
             "auto_routing": True,
         },
         "claude": {
             "base_url": "https://api.anthropic.com/v1",
-            "fast_model": "claude-haiku-4-5",
-            "smart_model": "claude-sonnet-4-5",
+            "fast_model": "claude-haiku-5-5",
+            "smart_model": "claude-sonnet-5-6",
+            "fast_thinking": "",
+            "smart_thinking": "MEDIUM",
             "auto_routing": True,
         },
         "local": {
@@ -155,6 +159,14 @@ def _defaults_from_env() -> Dict[str, Any]:
         o["fast_model"] = os.getenv("OPENAI_MODEL", "").strip()
     if os.getenv("OPENAI_SMART_MODEL", "").strip():
         o["smart_model"] = os.getenv("OPENAI_SMART_MODEL", "").strip()
+    if os.getenv("OPENAI_THINKING_LEVEL") is not None:
+        o["fast_thinking"] = os.getenv("OPENAI_THINKING_LEVEL", "").strip().upper()
+    if os.getenv("OPENAI_SMART_THINKING_LEVEL") is not None:
+        o["smart_thinking"] = os.getenv("OPENAI_SMART_THINKING_LEVEL", "MEDIUM").strip().upper()
+    elif os.getenv("OPENAI_PRO_THINKING_LEVEL") is not None:
+        o["smart_thinking"] = os.getenv("OPENAI_PRO_THINKING_LEVEL", "MEDIUM").strip().upper()
+    if os.getenv("OPENAI_AUTO_ROUTING") is not None:
+        o["auto_routing"] = _parse_bool(os.getenv("OPENAI_AUTO_ROUTING"), default=True)
 
     # Claude env overrides
     c = cfg["providers"]["claude"]
@@ -164,6 +176,14 @@ def _defaults_from_env() -> Dict[str, Any]:
         c["fast_model"] = os.getenv("CLAUDE_MODEL", "").strip()
     if os.getenv("CLAUDE_SMART_MODEL", "").strip():
         c["smart_model"] = os.getenv("CLAUDE_SMART_MODEL", "").strip()
+    if os.getenv("CLAUDE_THINKING_LEVEL") is not None:
+        c["fast_thinking"] = os.getenv("CLAUDE_THINKING_LEVEL", "").strip().upper()
+    if os.getenv("CLAUDE_SMART_THINKING_LEVEL") is not None:
+        c["smart_thinking"] = os.getenv("CLAUDE_SMART_THINKING_LEVEL", "MEDIUM").strip().upper()
+    elif os.getenv("CLAUDE_PRO_THINKING_LEVEL") is not None:
+        c["smart_thinking"] = os.getenv("CLAUDE_PRO_THINKING_LEVEL", "MEDIUM").strip().upper()
+    if os.getenv("CLAUDE_AUTO_ROUTING") is not None:
+        c["auto_routing"] = _parse_bool(os.getenv("CLAUDE_AUTO_ROUTING"), default=True)
 
     # Local LLM env overrides
     loc = cfg["providers"]["local"]

@@ -10,6 +10,7 @@ Uses `httpx.AsyncClient` directly (no heavy SDK dependency required).
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -74,6 +75,24 @@ class OpenAICompatProvider(BaseLLMProvider):
         elif self.api_key and not any(self.api_key.upper().startswith(p) for p in _PLACEHOLDER_PREFIXES):
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
+
+    @staticmethod
+    def _is_reasoning_model(model: str) -> bool:
+        m = (model or "").strip().lower()
+        return bool(re.match(r"^(o[134](?:-|$)|gpt-[56])", m))
+
+    @staticmethod
+    def _resolve_reasoning_effort(thinking_level: Optional[str]) -> Optional[str]:
+        lvl = (thinking_level or "").strip().upper()
+        if not lvl or lvl in ("OFF", "NONE", "DEFAULT"):
+            return None
+        if lvl in ("MINIMAL", "LOW"):
+            return "low"
+        if lvl == "MEDIUM":
+            return "medium"
+        if lvl in ("HIGH", "MAX", "XHIGH"):
+            return "high"
+        return None
 
     @staticmethod
     def _is_tools_unsupported_400(status_code: int, body_text: str) -> bool:
@@ -227,8 +246,13 @@ class OpenAICompatProvider(BaseLLMProvider):
                 payload: Dict[str, Any] = {
                     "model": model,
                     "messages": conv,
-                    "temperature": 0.7,
                 }
+                is_reasoning = self.name == "openai" and self._is_reasoning_model(model)
+                effort = self._resolve_reasoning_effort(thinking_level) if is_reasoning else None
+                if effort is not None:
+                    payload["reasoning_effort"] = effort
+                if not is_reasoning:
+                    payload["temperature"] = 0.7
                 if use_tools and openai_tools:
                     payload["tools"] = openai_tools
 

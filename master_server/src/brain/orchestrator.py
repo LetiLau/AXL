@@ -43,13 +43,14 @@ from brain.streaming import SentenceStreamSplitter
 logger = logging.getLogger("AXL-Brain")
 
 DEFAULT_FLASH_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-DEFAULT_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-4-hydrogen")
+DEFAULT_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-helium")
 DEFAULT_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "").strip().upper()
 DEFAULT_PRO_THINKING_LEVEL = os.getenv("GEMINI_PRO_THINKING_LEVEL", "MEDIUM").strip().upper()
 ENABLE_AUTO_MODEL_ROUTING = os.getenv("GEMINI_AUTO_ROUTING", "true").strip().lower() in ("1", "true", "yes", "on")
 
 SMART_LANE_FALLBACKS = [
     DEFAULT_PRO_MODEL,
+    "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.7-flash",
     "gemini-3.6-flash",
@@ -63,8 +64,34 @@ FAST_LANE_FALLBACKS = [
     "gemini-3.8-flash",
     "gemini-flash-lite-latest",
 ]
+OPENAI_SMART_LANE_FALLBACKS = [
+    "gpt-6.1-sol",
+    "gpt-6.2-astra",
+    "gpt-5.4",
+    "gpt-5",
+    "gpt-5.4-mini",
+]
+OPENAI_FAST_LANE_FALLBACKS = [
+    "gpt-5.4-mini",
+    "gpt-6-luna",
+    "gpt-5.4-nano",
+    "gpt-6.1-sol",
+]
+CLAUDE_SMART_LANE_FALLBACKS = [
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+    "claude-sonnet-5-5",
+    "claude-opus-4-5",
+    "claude-haiku-5-5",
+]
+CLAUDE_FAST_LANE_FALLBACKS = [
+    "claude-haiku-5-5",
+    "claude-haiku-4-5",
+    "claude-sonnet-5-6",
+]
 SMART_MODELS_SET = {
     DEFAULT_PRO_MODEL,
+    "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.7-flash",
@@ -81,6 +108,7 @@ LOCAL_REQUEST_TIMEOUT_SEC = float(os.getenv("LOCAL_LLM_TIMEOUT_SEC", "60"))
 
 FREE_TIER_LIMITS: Dict[str, Dict[str, int]] = {
     "gemini-4-hydrogen": {"rpm": 5, "rpd": 20},
+    "gemini-helium": {"rpm": 5, "rpd": 20},
     "gemini-3.8-flash": {"rpm": 5, "rpd": 20},
     "gemini-3.7-flash": {"rpm": 5, "rpd": 20},
     "gemini-3.6-flash": {"rpm": 5, "rpd": 20},
@@ -617,11 +645,16 @@ class AXLBrain:
     ) -> List[str]:
         prov = provider_name or self.active_provider
         candidates = [routed_model]
+        fallbacks: List[str] = []
         if prov == "gemini":
             fallbacks = SMART_LANE_FALLBACKS if lane == "smart" else FAST_LANE_FALLBACKS
-            for fb in fallbacks:
-                if fb and fb not in candidates:
-                    candidates.append(fb)
+        elif prov == "openai":
+            fallbacks = OPENAI_SMART_LANE_FALLBACKS if lane == "smart" else OPENAI_FAST_LANE_FALLBACKS
+        elif prov == "claude":
+            fallbacks = CLAUDE_SMART_LANE_FALLBACKS if lane == "smart" else CLAUDE_FAST_LANE_FALLBACKS
+        for fb in fallbacks:
+            if fb and fb not in candidates:
+                candidates.append(fb)
         return candidates
 
     async def process_text_query(

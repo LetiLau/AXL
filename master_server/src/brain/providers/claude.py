@@ -62,6 +62,50 @@ class ClaudeProvider(BaseLLMProvider):
             self._client = httpx.AsyncClient(**kwargs)
         return self._client
 
+    @staticmethod
+    def _is_adaptive_thinking_model(model: str) -> bool:
+        m = (model or "").strip().lower()
+        return any(
+            tok in m
+            for tok in ("claude-sonnet-5", "claude-opus-5", "claude-haiku-5", "claude-5")
+        )
+
+    @staticmethod
+    def _supports_extended_thinking(model: str) -> bool:
+        m = (model or "").strip().lower()
+        return any(
+            tok in m
+            for tok in ("claude-sonnet-4", "claude-opus-4", "claude-haiku-4", "claude-4")
+        )
+
+    @staticmethod
+    def _resolve_adaptive_effort(thinking_level: Optional[str]) -> Optional[str]:
+        lvl = (thinking_level or "").strip().upper()
+        if not lvl or lvl in ("OFF", "NONE", "DEFAULT"):
+            return None
+        if lvl in ("MINIMAL", "LOW"):
+            return "low"
+        if lvl == "MEDIUM":
+            return "medium"
+        if lvl == "HIGH":
+            return "high"
+        if lvl in ("XHIGH", "MAX"):
+            return "max"
+        return None
+
+    @staticmethod
+    def _resolve_thinking_budget(thinking_level: Optional[str]) -> Optional[int]:
+        lvl = (thinking_level or "").strip().upper()
+        if not lvl or lvl in ("OFF", "NONE", "DEFAULT"):
+            return None
+        if lvl in ("MINIMAL", "LOW"):
+            return 1024
+        if lvl == "MEDIUM":
+            return 2048
+        if lvl in ("HIGH", "MAX", "XHIGH"):
+            return 4096
+        return None
+
     def _build_headers(self) -> Dict[str, str]:
         if not self.api_key or any(self.api_key.upper().startswith(p) for p in _PLACEHOLDER_PREFIXES):
             raise ProviderConfigError("ANTHROPIC_API_KEY is not configured in master_server/.env.")
@@ -146,6 +190,8 @@ class ClaudeProvider(BaseLLMProvider):
                             "name": cb.get("name", ""),
                             "_input_json": "",
                         }
+                    elif cb.get("type") in ("thinking", "redacted_thinking"):
+                        blocks[idx] = {"type": cb.get("type"), "thinking": cb.get("thinking", "")}
                     else:
                         blocks[idx] = {"type": "text", "text": cb.get("text", "")}
                 elif ev_type == "content_block_delta":
@@ -221,13 +267,26 @@ class ClaudeProvider(BaseLLMProvider):
         try:
             for _round in range(_MAX_TOOL_ROUNDS):
                 remaining = max(1.0, deadline - time.monotonic())
+                is_adaptive = self._is_adaptive_thinking_model(model)
+                effort = self._resolve_adaptive_effort(thinking_level) if is_adaptive else None
+                thinking_budget = (
+                    self._resolve_thinking_budget(thinking_level)
+                    if (not is_adaptive and self._supports_extended_thinking(model))
+                    else None
+                )
                 payload: Dict[str, Any] = {
                     "model": model,
                     "system": system_instruction,
                     "messages": conv,
-                    "max_tokens": 1024,
-                    "temperature": 0.7,
+                    "max_tokens": (thinking_budget + 1024) if thinking_budget is not None else (2048 if is_adaptive else 1024),
                 }
+                if is_adaptive:
+                    if effort is not None:
+                        payload["output_config"] = {"effort": effort}
+                elif thinking_budget is not None:
+                    payload["thinking"] = {"type": "enabled", "budget_tokens": thinking_budget}
+                else:
+                    payload["temperature"] = 0.7
                 if anthropic_tools:
                     payload["tools"] = anthropic_tools
 
