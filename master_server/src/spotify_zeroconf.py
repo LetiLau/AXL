@@ -2,8 +2,9 @@
 A-X-L Spotify Connect Zeroconf Helper (Pure Python + cryptography).
 Supports:
 1. One-time local pairing (`/spotify pair`): advertises a temporary `_spotify-connect._tcp`
-   receiver via `avahi-publish-service`, captures `addUser` from the Spotify mobile app,
-   and saves reusable credentials in `data/spotify_zeroconf_credentials.json` (gitignored).
+   receiver via pure-Python `zeroconf` (or `avahi-publish-service` fallback on Linux), captures
+   `addUser` from the Spotify mobile app, and saves reusable credentials in
+   `data/spotify_zeroconf_credentials.json` (gitignored).
 2. LAN Wake-up (`send_add_user`): wakes dormant Sonos / Sky / AVR Spotify Connect devices
    with `activeUser='none'` directly over Wi-Fi LAN.
 """
@@ -234,14 +235,39 @@ def send_add_user(
     return False
 
 
+def _get_local_ipv4() -> str:
+    """Determines the primary outbound LAN IPv4 address across Windows, macOS, and Linux."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 80))
+        return s.getsockname()[0]
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return "127.0.0.1"
+    finally:
+        s.close()
+
+
 def run_pairing_server(creds_path: Path, timeout_sec: int = 60) -> Dict[str, Any]:
     """
-    Temporarily advertises 'A-X-L Pair' via `avahi-publish-service` on the local LAN
+    Temporarily advertises 'A-X-L Pair' on the local LAN (`_spotify-connect._tcp`)
+    using pure-Python `zeroconf` (Windows/macOS/Linux) with `avahi-publish-service` fallback on Linux,
     so the user can tap it once in the Spotify app to store Zeroconf credentials.
     """
     _require_cryptography()
-    if not shutil.which("avahi-publish-service"):
-        return {"ok": False, "message": "avahi-publish-service not found on system."}
+
+    use_zeroconf = False
+    try:
+        from zeroconf import ServiceInfo, Zeroconf  # noqa: F401
+        use_zeroconf = True
+    except ImportError:
+        if not shutil.which("avahi-publish-service"):
+            return {
+                "ok": False,
+                "message": "Install 'zeroconf' (pip install zeroconf) for cross-platform mDNS pairing.",
+            }
 
     local_device_id = hashlib.sha1(socket.gethostname().encode("utf-8")).hexdigest()
     priv_key, pub_bytes = _dh_generate_keypair()
@@ -322,19 +348,37 @@ def run_pairing_server(creds_path: Path, timeout_sec: int = 60) -> Dict[str, Any
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
 
-    avahi_proc = subprocess.Popen(
-        [
-            "avahi-publish-service",
-            "A-X-L Pair",
-            "_spotify-connect._tcp",
-            str(port),
-            "CPath=/spotifyzc",
-            "VERSION=1.0",
-            "Stack=SP",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    zc_instance = None
+    zc_info = None
+    avahi_proc = None
+
+    if use_zeroconf:
+        from zeroconf import ServiceInfo, Zeroconf
+        local_ip = _get_local_ipv4()
+        zc_info = ServiceInfo(
+            "_spotify-connect._tcp.local.",
+            "A-X-L Pair._spotify-connect._tcp.local.",
+            addresses=[socket.inet_aton(local_ip)],
+            port=port,
+            properties={"CPath": "/spotifyzc", "VERSION": "1.0", "Stack": "SP"},
+        )
+        zc_instance = Zeroconf()
+        zc_instance.register_service(zc_info)
+    else:
+        avahi_proc = subprocess.Popen(
+            [
+                "avahi-publish-service",
+                "A-X-L Pair",
+                "_spotify-connect._tcp",
+                str(port),
+                "CPath=/spotifyzc",
+                "VERSION=1.0",
+                "Stack=SP",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
     try:
         print(
             f"[Spotify Pair] Receiver 'A-X-L Pair' active on network (port {port}) for {timeout_sec}s.\n"
@@ -350,10 +394,18 @@ def run_pairing_server(creds_path: Path, timeout_sec: int = 60) -> Dict[str, Any
             }
         return {"ok": False, "message": result_holder.get("message", "Pairing failed.")}
     finally:
-        avahi_proc.terminate()
-        try:
-            avahi_proc.wait(timeout=2)
-        except Exception:
-            avahi_proc.kill()
+        if zc_instance is not None:
+            try:
+                if zc_info is not None:
+                    zc_instance.unregister_service(zc_info)
+            except Exception:
+                pass
+            zc_instance.close()
+        if avahi_proc is not None:
+            avahi_proc.terminate()
+            try:
+                avahi_proc.wait(timeout=2)
+            except Exception:
+                avahi_proc.kill()
         httpd.shutdown()
         httpd.server_close()

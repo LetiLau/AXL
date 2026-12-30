@@ -809,68 +809,121 @@ class SpotifyController:
     def discover_mdns_spotify_devices(self, timeout: float = 2.2) -> List[Dict[str, Any]]:
         """
         Discovers dormant/active Spotify Connect devices on the local Wi-Fi LAN
-        via mDNS (`_spotify-connect._tcp`) using `avahi-browse` + HTTP `getInfo`.
+        via mDNS (`_spotify-connect._tcp`) + HTTP `getInfo`.
+        Uses pure-Python `zeroconf` (Windows/macOS/Linux) with `avahi-browse` fallback on Linux.
         Detects Sonos, Sky Q / decoders, smart TVs, and receivers even in standby.
         """
-        if not shutil.which("avahi-browse"):
-            return []
+        raw_endpoints: List[Tuple[str, str, int, str]] = []  # (service_name, ip, port, cpath)
+
         try:
-            proc = subprocess.run(
-                ["avahi-browse", "-rtpk", "_spotify-connect._tcp"],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-            if proc.returncode != 0 or not proc.stdout:
+            from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
+
+            discovered_names: List[str] = []
+            lock = threading.Lock()
+
+            class _SpotifyListener(ServiceListener):
+                def add_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+                    with lock:
+                        if name not in discovered_names:
+                            discovered_names.append(name)
+
+                def update_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+                    self.add_service(zc, type_, name)
+
+                def remove_service(self, zc: Zeroconf, type_: str, name: str) -> None:
+                    return
+
+            zc = Zeroconf()
+            try:
+                ServiceBrowser(zc, "_spotify-connect._tcp.local.", _SpotifyListener())
+                time.sleep(max(0.6, min(timeout, 3.0)))
+                with lock:
+                    names_snapshot = list(discovered_names)
+                for svc_name in names_snapshot:
+                    info = zc.get_service_info("_spotify-connect._tcp.local.", svc_name, timeout=800)
+                    if not info or not info.port:
+                        continue
+                    ipv4_list = [a for a in info.parsed_addresses() if ":" not in a]
+                    if not ipv4_list:
+                        continue
+                    cpath = "/spotifyconnect"
+                    for k, v in (info.properties or {}).items():
+                        k_str = k.decode("utf-8", errors="ignore") if isinstance(k, bytes) else str(k)
+                        if k_str.lower() == "cpath" and v is not None:
+                            cpath = v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else str(v)
+                            break
+                    if not cpath.startswith("/"):
+                        cpath = "/" + cpath
+                    short_name = svc_name.removesuffix("._spotify-connect._tcp.local.")
+                    raw_endpoints.append((short_name, ipv4_list[0], int(info.port), cpath))
+            finally:
+                zc.close()
+        except ImportError:
+            if not shutil.which("avahi-browse"):
+                logger.debug("[Spotify mDNS] Neither 'zeroconf' package nor 'avahi-browse' is available.")
                 return []
+            try:
+                proc = subprocess.run(
+                    ["avahi-browse", "-rtpk", "_spotify-connect._tcp"],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                if proc.returncode != 0 or not proc.stdout:
+                    return []
+            except Exception as exc:
+                logger.debug(f"[Spotify mDNS] avahi-browse failed: {exc}")
+                return []
+
+            for line in proc.stdout.splitlines():
+                # Avahi parseable resolved line format: =;iface;IPv4;service;_spotify-connect._tcp;domain;host;ip;port;txt
+                if not line.startswith("=;"):
+                    continue
+                parts = line.split(";")
+                if len(parts) < 10 or parts[2] != "IPv4":
+                    continue
+                service_name = parts[3]
+                ip = parts[7].strip()
+                port_str = parts[8].strip()
+                txt_raw = ";".join(parts[9:])
+                if not ip or not port_str:
+                    continue
+                cpath_match = re.search(r"CPath=([^\s\"';]+)", txt_raw, re.IGNORECASE)
+                cpath = cpath_match.group(1) if cpath_match else "/spotifyconnect"
+                if not cpath.startswith("/"):
+                    cpath = "/" + cpath
+                raw_endpoints.append((service_name, ip, int(port_str), cpath))
         except Exception as exc:
-            logger.debug(f"[Spotify mDNS] avahi-browse failed: {exc}")
+            logger.debug(f"[Spotify mDNS] zeroconf discovery failed: {exc}")
             return []
 
         found: List[Dict[str, Any]] = []
         seen_endpoints = set()
-        for line in proc.stdout.splitlines():
-            # Avahi parseable resolved line format: =;iface;IPv4;service;_spotify-connect._tcp;domain;host;ip;port;txt
-            if not line.startswith("=;"):
-                continue
-            parts = line.split(";")
-            if len(parts) < 10 or parts[2] != "IPv4":
-                continue
-            service_name = parts[3]
-            ip = parts[7].strip()
-            port = parts[8].strip()
-            txt_raw = ";".join(parts[9:])
-            if not ip or not port:
-                continue
-            cpath_match = re.search(r"CPath=([^\s\"';]+)", txt_raw, re.IGNORECASE)
-            cpath = cpath_match.group(1) if cpath_match else "/spotifyconnect"
-            if not cpath.startswith("/"):
-                cpath = "/" + cpath
-
+        for service_name, ip, port, cpath in raw_endpoints:
             endpoint = (ip, port, cpath)
             if endpoint in seen_endpoints:
                 continue
             seen_endpoints.add(endpoint)
 
-            info: Dict[str, Any] = {}
+            info_json: Dict[str, Any] = {}
             try:
                 r = requests.get(f"http://{ip}:{port}{cpath}", params={"action": "getInfo"}, timeout=1.5)
                 if r.status_code == 200:
-                    info = r.json()
+                    info_json = r.json()
             except Exception:
                 pass
 
             found.append({
-                "name": info.get("remoteName") or service_name,
-                "device_id": info.get("deviceID", ""),
-                "device_type": info.get("deviceType", ""),
-                "brand": info.get("brandDisplayName", ""),
-                "active_user": info.get("activeUser", ""),
+                "name": info_json.get("remoteName") or service_name,
+                "device_id": info_json.get("deviceID", ""),
+                "device_type": info_json.get("deviceType", ""),
+                "brand": info_json.get("brandDisplayName", ""),
+                "active_user": info_json.get("activeUser", ""),
                 "ip": ip,
-                "port": int(port),
+                "port": port,
                 "cpath": cpath,
-                "public_key": info.get("publicKey", ""),
-                "has_zeroconf_key": bool(info.get("publicKey")),
+                "public_key": info_json.get("publicKey", ""),
+                "has_zeroconf_key": bool(info_json.get("publicKey")),
             })
         return found
 
